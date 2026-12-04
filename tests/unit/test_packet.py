@@ -1,7 +1,8 @@
 """Unit and property tests for the packet codec."""
 
 import pytest
-from hypothesis import given, strategies as st
+from hypothesis import given
+from hypothesis import strategies as st
 
 from lossylink.config import MAX_PAYLOAD
 from lossylink.protocol.errors import PacketError

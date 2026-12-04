@@ -1,0 +1,165 @@
+"""High-level sender for a Stop-and-Wait file transfer."""
+
+import asyncio
+import json
+import random
+from pathlib import Path
+
+from lossylink.arq.base import SenderStrategy, TransferStats
+from lossylink.arq.stop_and_wait import StopAndWaitSender
+from lossylink.config import MAX_PAYLOAD, MAX_RETRIES, RTO
+from lossylink.protocol.errors import PacketError
+from lossylink.protocol.packet import Packet, PacketType, decode, encode
+from lossylink.transfer.chunker import iter_chunks
+from lossylink.transfer.errors import TransferError
+from lossylink.transfer.hashing import sha256_file
+from lossylink.transport.clock import Clock, RealClock
+from lossylink.transport.udp import Address, UdpEndpoint
+
+
+async def send_file(
+    file_path: str | Path,
+    endpoint: UdpEndpoint,
+    peer: Address,
+    *,
+    strategy: SenderStrategy | None = None,
+    clock: Clock | None = None,
+    stats: TransferStats | None = None,
+    rng: random.Random | None = None,
+) -> TransferStats:
+    """Send a file and return counters after the receiver verifies its hash."""
+    path = Path(file_path)
+    if not await asyncio.to_thread(path.is_file):
+        raise TransferError(f"File does not exist: {path}")
+    file_stat = await asyncio.to_thread(path.stat)
+    file_size = file_stat.st_size
+    checksum = await asyncio.to_thread(sha256_file, path)
+    transfer_clock = clock or RealClock()
+    transfer_stats = stats or TransferStats()
+    sender_strategy = strategy or StopAndWaitSender()
+    session_id = (rng or random.SystemRandom()).getrandbits(32)
+    transfer_stats.start(transfer_clock)
+
+    hello = Packet(
+        PacketType.HELLO,
+        session_id,
+        0,
+        json.dumps(
+            {
+                "filename": path.name,
+                "size": file_size,
+                "chunk_size": MAX_PAYLOAD,
+                "sha256": checksum,
+            },
+            separators=(",", ":"),
+        ).encode("utf-8"),
+    )
+
+    try:
+        hello_ack = await _send_control_and_wait(
+            hello, PacketType.HELLO_ACK, endpoint, peer, transfer_clock, transfer_stats
+        )
+        hello_data = _json_object(hello_ack.payload, "HELLO_ACK")
+        if hello_data.get("accept") is not True:
+            raise TransferError("The receiver declined the transfer")
+
+        source = await asyncio.to_thread(path.open, "rb")
+        try:
+            await sender_strategy.send_chunks(
+                iter_chunks(source),
+                endpoint,
+                peer,
+                session_id,
+                transfer_clock,
+                transfer_stats,
+            )
+        finally:
+            await asyncio.to_thread(source.close)
+
+        fin = Packet(PacketType.FIN, session_id, 0, checksum.encode("ascii"))
+        fin_ack = await _send_control_and_wait(
+            fin, PacketType.FIN_ACK, endpoint, peer, transfer_clock, transfer_stats
+        )
+        fin_data = _json_object(fin_ack.payload, "FIN_ACK")
+        if fin_data.get("ok") is not True:
+            raise TransferError("The receiver could not verify the transferred file")
+        return transfer_stats
+    finally:
+        transfer_stats.finish(transfer_clock)
+
+
+async def _send_control_and_wait(
+    packet: Packet,
+    expected_type: PacketType,
+    endpoint: UdpEndpoint,
+    peer: Address,
+    clock: Clock,
+    stats: TransferStats,
+) -> Packet:
+    timeouts = 0
+    while True:
+        await endpoint.send(encode(packet), peer)
+        stats.packets_sent += 1
+        response = await _wait_for_type(
+            endpoint, peer, packet.session_id, expected_type, RTO, clock, stats
+        )
+        if response is not None:
+            return response
+        timeouts += 1
+        if timeouts >= MAX_RETRIES:
+            raise TransferError(
+                f"No {expected_type.name} received after {timeouts} timeouts"
+            )
+        stats.retransmissions += 1
+
+
+async def _wait_for_type(
+    endpoint: UdpEndpoint,
+    peer: Address,
+    session_id: int,
+    expected_type: PacketType,
+    timeout: float,
+    clock: Clock,
+    stats: TransferStats,
+) -> Packet | None:
+    deadline = clock.now() + timeout
+    while True:
+        remaining = deadline - clock.now()
+        if remaining <= 0.0:
+            return None
+        datagram = await endpoint.recv(timeout=remaining)
+        if datagram is None:
+            return None
+        data, address = datagram
+        if address != peer:
+            continue
+        try:
+            response = decode(data)
+        except PacketError:
+            continue
+        if response.session_id != session_id:
+            continue
+        if response.type == PacketType.ERROR:
+            raise TransferError(_remote_error(response.payload))
+        if response.type == expected_type:
+            stats.acks_received += 1
+            return response
+
+
+def _json_object(payload: bytes, packet_name: str) -> dict[str, object]:
+    try:
+        value = json.loads(payload)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise TransferError(f"Malformed {packet_name} payload") from error
+    if not isinstance(value, dict):
+        raise TransferError(f"Malformed {packet_name} payload")
+    return value
+
+
+def _remote_error(payload: bytes) -> str:
+    try:
+        value = _json_object(payload, "ERROR")
+    except TransferError:
+        return "The receiver reported a transfer error"
+    message = value.get("message")
+    return message if isinstance(message, str) else "The receiver reported a transfer error"

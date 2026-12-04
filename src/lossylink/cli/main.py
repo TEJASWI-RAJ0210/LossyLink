@@ -1,6 +1,145 @@
-"""LossyLink command-line entry point."""
+"""LossyLink command-line interface."""
+
+import argparse
+import asyncio
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from lossylink.arq.base import TransferStats
+from lossylink.transfer.errors import TransferError
+from lossylink.transfer.receiver import receive_file
+from lossylink.transfer.sender import send_file
+from lossylink.transport.udp import Address, UdpEndpoint
 
 
-def main() -> None:
-    """Run the CLI (commands are added in Week 1, Task 1.6)."""
-    raise SystemExit("LossyLink CLI is not implemented yet.")
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse command-line arguments and run one send or receive operation."""
+    parser = _make_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "send":
+            peer = _parse_address(args.to, parser)
+            return asyncio.run(_run_send(args.file, peer, args.drop, args.seed, args.arq))
+        return asyncio.run(_run_receive(args.port, args.out, args.drop, args.seed))
+    except KeyboardInterrupt:
+        print("Transfer interrupted.", file=sys.stderr)
+        return 130
+
+
+def _make_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="lossylink")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    receive = commands.add_parser("recv", help="receive one file")
+    receive.add_argument("--port", type=_port_number, default=9000)
+    receive.add_argument("--out", type=Path, required=True)
+    receive.add_argument("--drop", type=_drop_rate, default=0.0)
+    receive.add_argument("--seed", type=int)
+
+    send = commands.add_parser("send", help="send one file")
+    send.add_argument("file", type=Path)
+    send.add_argument("--to", required=True, metavar="HOST:PORT")
+    send.add_argument("--drop", type=_drop_rate, default=0.0)
+    send.add_argument("--seed", type=int)
+    send.add_argument("--arq", choices=("saw",), default="saw")
+    return parser
+
+
+async def _run_send(
+    file_path: Path,
+    peer: Address,
+    drop_rate: float,
+    seed: int | None,
+    arq: str,
+) -> int:
+    del arq  # Stop-and-Wait is the only strategy implemented in Week 1.
+    endpoint: UdpEndpoint | None = None
+    stats = TransferStats()
+    try:
+        endpoint = await UdpEndpoint.bind(("0.0.0.0", 0), drop_rate=drop_rate, seed=seed)
+        stats = await send_file(file_path, endpoint, peer, stats=stats)
+    except (OSError, TransferError) as error:
+        _print_summary(file_path.name, _file_size(file_path), stats, False)
+        print(f"Transfer failed: {error}", file=sys.stderr)
+        return 1
+    finally:
+        if endpoint is not None:
+            endpoint.close()
+    _print_summary(file_path.name, _file_size(file_path), stats, True)
+    return 0
+
+
+async def _run_receive(
+    port: int,
+    output_dir: Path,
+    drop_rate: float,
+    seed: int | None,
+) -> int:
+    endpoint: UdpEndpoint | None = None
+    stats = TransferStats()
+    try:
+        endpoint = await UdpEndpoint.bind(("0.0.0.0", port), drop_rate=drop_rate, seed=seed)
+        result = await receive_file(endpoint, output_dir, stats=stats)
+    except (OSError, TransferError) as error:
+        print(f"Transfer failed: {error}", file=sys.stderr)
+        return 1
+    finally:
+        if endpoint is not None:
+            endpoint.close()
+
+    _print_summary(result.filename, result.size, result.stats, result.verified)
+    if result.path is not None:
+        print(f"Saved to: {result.path}")
+    return 0 if result.verified else 1
+
+
+def _print_summary(filename: str, size: int, stats: TransferStats, verified: bool) -> None:
+    print(f"File: {filename} ({size} bytes)")
+    print(f"Time: {stats.elapsed:.3f} s")
+    print(f"Goodput: {stats.goodput_bytes_per_s / 1_000_000:.3f} MB/s")
+    print(f"Packets sent: {stats.packets_sent}")
+    print(f"Retransmissions: {stats.retransmissions}")
+    print("VERIFIED" if verified else "FAILED")
+
+
+def _parse_address(value: str, parser: argparse.ArgumentParser) -> Address:
+    host, separator, port_text = value.rpartition(":")
+    if not separator or not host:
+        parser.error("--to must use HOST:PORT format")
+    try:
+        port = _port_number(port_text)
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
+    return host, port
+
+
+def _port_number(value: str) -> int:
+    try:
+        port = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("port must be an integer") from error
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError("port must be between 1 and 65535")
+    return port
+
+
+def _drop_rate(value: str) -> float:
+    try:
+        drop_rate = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("drop rate must be a number") from error
+    if not 0.0 <= drop_rate <= 1.0:
+        raise argparse.ArgumentTypeError("drop rate must be between 0 and 1")
+    return drop_rate
+
+
+def _file_size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

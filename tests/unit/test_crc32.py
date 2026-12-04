@@ -3,7 +3,8 @@
 import random
 import zlib
 
-from hypothesis import given, strategies as st
+from hypothesis import given
+from hypothesis import strategies as st
 
 from lossylink.protocol.crc32 import crc32, crc32_bitwise
 

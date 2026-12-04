@@ -1,8 +1,8 @@
 """Encoding and decoding for the LossyLink wire packet format."""
 
+import struct
 from dataclasses import dataclass
 from enum import IntEnum
-import struct
 
 from lossylink.config import MAGIC, MAX_PAYLOAD, PROTOCOL_VERSION
 from lossylink.protocol.crc32 import crc32
