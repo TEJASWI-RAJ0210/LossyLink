@@ -19,6 +19,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: larger transfer acceptance checks that take longer to run"]
 
 [tool.ruff]
 line-length = 100

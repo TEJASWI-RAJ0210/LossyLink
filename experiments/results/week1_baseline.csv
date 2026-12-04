@@ -1,0 +1,5 @@
+loss_percent,seed,file_size_bytes,elapsed_seconds,goodput_mb_per_s,packets_sent,retransmissions,verified,environment
+0,42,1048576,1.3170724000083283,0.7961415029222156,1026,0,True,loopback_seeded_drop_filter
+1,42,1048576,3.679545400009374,0.28497433405695405,1038,12,True,loopback_seeded_drop_filter
+5,42,1048576,10.83215340001334,0.09680217416406868,1072,46,True,loopback_seeded_drop_filter
+10,42,1048576,24.043217900005402,0.043612132301132804,1135,109,True,loopback_seeded_drop_filter
