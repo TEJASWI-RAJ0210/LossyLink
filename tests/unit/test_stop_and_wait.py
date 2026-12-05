@@ -16,17 +16,21 @@ async def test_duplicate_data_is_acked_but_not_written_twice() -> None:
     writer = io.BytesIO()
     strategy = StopAndWaitReceiver(chunk_size=4)
     try:
-        first = Packet(PacketType.DATA, 99, 1, b"good")
-        duplicate = Packet(PacketType.DATA, 99, 1, b"evil")
+        first = Packet(PacketType.DATA, 99, 0, b"good")
+        duplicate = Packet(PacketType.DATA, 99, 0, b"evil")
         await strategy.handle_data(first, writer, receiver, sender.local_addr)
         await strategy.handle_data(duplicate, writer, receiver, sender.local_addr)
 
         first_ack = await sender.recv(timeout=1.0)
         second_ack = await sender.recv(timeout=1.0)
         assert first_ack is not None and second_ack is not None
-        assert decode(first_ack[0]).type == PacketType.ACK
-        assert decode(second_ack[0]).seq == 1
-        assert writer.getvalue() == b"\x00\x00\x00\x00good"
+        decoded_first = decode(first_ack[0])
+        decoded_second = decode(second_ack[0])
+        assert decoded_first.type == PacketType.ACK
+        assert decoded_first.seq == decoded_second.seq == 1
+        assert len(decoded_first.payload) == 8
+        assert writer.getvalue() == b"good"
+        assert strategy.duplicates == 1
     finally:
         sender.close()
         receiver.close()

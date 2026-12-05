@@ -8,7 +8,7 @@ from lossylink.transport.clock import Clock
 
 if TYPE_CHECKING:
     from lossylink.protocol.packet import Packet
-    from lossylink.transport.udp import Address, UdpEndpoint
+    from lossylink.transport.base import Addr, Endpoint
 
 
 @dataclass(slots=True)
@@ -19,6 +19,9 @@ class TransferStats:
     packets_sent: int = 0
     retransmissions: int = 0
     acks_received: int = 0
+    recovered_by_fec: int = 0
+    duplicates: int = 0
+    out_of_order: int = 0
     elapsed: float = 0.0
     goodput_bytes_per_s: float = 0.0
     _started_at: float | None = field(default=None, repr=False)
@@ -40,8 +43,8 @@ class SenderStrategy(Protocol):
     async def send_chunks(
         self,
         chunks: Iterable[bytes],
-        endpoint: "UdpEndpoint",
-        peer: "Address",
+        endpoint: "Endpoint",
+        peer: "Addr",
         session_id: int,
         clock: Clock,
         stats: TransferStats,
@@ -56,7 +59,7 @@ class ReceiverStrategy(Protocol):
         self,
         packet: "Packet",
         writer: BinaryIO,
-        endpoint: "UdpEndpoint",
-        peer: "Address",
+        endpoint: "Endpoint",
+        peer: "Addr",
     ) -> None:
         """Store a data packet and acknowledge it to the sender."""

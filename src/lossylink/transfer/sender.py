@@ -13,19 +13,22 @@ from lossylink.protocol.packet import Packet, PacketType, decode, encode
 from lossylink.transfer.chunker import iter_chunks
 from lossylink.transfer.errors import TransferError
 from lossylink.transfer.hashing import sha256_file
+from lossylink.transport.base import Addr, Endpoint
 from lossylink.transport.clock import Clock, RealClock
-from lossylink.transport.udp import Address, UdpEndpoint
 
 
 async def send_file(
     file_path: str | Path,
-    endpoint: UdpEndpoint,
-    peer: Address,
+    endpoint: Endpoint,
+    peer: Addr,
     *,
     strategy: SenderStrategy | None = None,
     clock: Clock | None = None,
     stats: TransferStats | None = None,
     rng: random.Random | None = None,
+    arq: str = "saw",
+    window: int = 1,
+    fec_k: int = 0,
 ) -> TransferStats:
     """Send a file and return counters after the receiver verifies its hash."""
     path = Path(file_path)
@@ -37,6 +40,12 @@ async def send_file(
     transfer_clock = clock or RealClock()
     transfer_stats = stats or TransferStats()
     sender_strategy = strategy or StopAndWaitSender()
+    if arq not in {"saw", "gbn", "sr"}:
+        raise ValueError("arq must be one of: saw, gbn, sr")
+    if not 1 <= window <= 64:
+        raise ValueError("window must be between 1 and 64")
+    if fec_k < 0:
+        raise ValueError("fec_k cannot be negative")
     session_id = (rng or random.SystemRandom()).getrandbits(32)
     transfer_stats.start(transfer_clock)
 
@@ -49,7 +58,11 @@ async def send_file(
                 "filename": path.name,
                 "size": file_size,
                 "chunk_size": MAX_PAYLOAD,
+                "total_chunks": (file_size + MAX_PAYLOAD - 1) // MAX_PAYLOAD,
                 "sha256": checksum,
+                "arq": arq,
+                "window": window,
+                "fec_k": fec_k,
             },
             separators=(",", ":"),
         ).encode("utf-8"),
@@ -62,6 +75,9 @@ async def send_file(
         hello_data = _json_object(hello_ack.payload, "HELLO_ACK")
         if hello_data.get("accept") is not True:
             raise TransferError("The receiver declined the transfer")
+        for name, expected in (("arq", arq), ("window", window), ("fec_k", fec_k)):
+            if hello_data.get(name) != expected:
+                raise TransferError(f"Receiver did not echo requested {name} setting")
 
         source = await asyncio.to_thread(path.open, "rb")
         try:
@@ -83,6 +99,11 @@ async def send_file(
         fin_data = _json_object(fin_ack.payload, "FIN_ACK")
         if fin_data.get("ok") is not True:
             raise TransferError("The receiver could not verify the transferred file")
+        for field in ("recovered_by_fec", "duplicates", "out_of_order"):
+            value = fin_data.get(field)
+            if type(value) is not int or value < 0:
+                raise TransferError(f"FIN_ACK contains an invalid {field} count")
+            setattr(transfer_stats, field, value)
         return transfer_stats
     finally:
         transfer_stats.finish(transfer_clock)
@@ -91,8 +112,8 @@ async def send_file(
 async def _send_control_and_wait(
     packet: Packet,
     expected_type: PacketType,
-    endpoint: UdpEndpoint,
-    peer: Address,
+    endpoint: Endpoint,
+    peer: Addr,
     clock: Clock,
     stats: TransferStats,
 ) -> Packet:
@@ -114,8 +135,8 @@ async def _send_control_and_wait(
 
 
 async def _wait_for_type(
-    endpoint: UdpEndpoint,
-    peer: Address,
+    endpoint: Endpoint,
+    peer: Addr,
     session_id: int,
     expected_type: PacketType,
     timeout: float,

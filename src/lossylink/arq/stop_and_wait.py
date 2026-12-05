@@ -10,9 +10,10 @@ from lossylink.arq.base import TransferStats
 from lossylink.config import MAX_RETRIES, RTO
 from lossylink.protocol.errors import PacketError
 from lossylink.protocol.packet import Packet, PacketType, decode, encode
+from lossylink.protocol.sack import build_sack
 from lossylink.transfer.errors import TransferError
+from lossylink.transport.base import Addr, Endpoint
 from lossylink.transport.clock import Clock
-from lossylink.transport.udp import Address, UdpEndpoint
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +32,8 @@ class StopAndWaitSender:
     async def send_chunks(
         self,
         chunks: Iterable[bytes],
-        endpoint: UdpEndpoint,
-        peer: Address,
+        endpoint: Endpoint,
+        peer: Addr,
         session_id: int,
         clock: Clock,
         stats: TransferStats,
@@ -62,8 +63,8 @@ class StopAndWaitSender:
 
     async def _wait_for_ack(
         self,
-        endpoint: UdpEndpoint,
-        peer: Address,
+        endpoint: Endpoint,
+        peer: Addr,
         session_id: int,
         sequence: int,
         clock: Clock,
@@ -91,9 +92,9 @@ class StopAndWaitSender:
             if packet.type != PacketType.ACK:
                 continue
             stats.acks_received += 1
-            if packet.seq == sequence:
+            if packet.seq > sequence:
                 return True
-            # An old or reordered ACK is ignored without advancing the sender.
+            # ACK.seq is the next missing chunk, so equality is not an ACK for sequence.
 
 
 class StopAndWaitReceiver:
@@ -104,22 +105,35 @@ class StopAndWaitReceiver:
             raise ValueError("chunk_size must be positive")
         self.chunk_size = chunk_size
         self.received_sequences: set[int] = set()
+        self.rcv_next = 0
+        self.duplicates = 0
+        self.out_of_order = 0
 
     async def handle_data(
         self,
         packet: Packet,
         writer: BinaryIO,
-        endpoint: UdpEndpoint,
-        peer: Address,
+        endpoint: Endpoint,
+        peer: Addr,
     ) -> None:
         if packet.type != PacketType.DATA:
             raise ValueError("StopAndWaitReceiver can only handle DATA packets")
-        if packet.seq not in self.received_sequences:
+        if packet.seq == self.rcv_next:
             await asyncio.to_thread(
                 _write_chunk, writer, packet.seq * self.chunk_size, packet.payload
             )
             self.received_sequences.add(packet.seq)
-        ack = Packet(PacketType.ACK, packet.session_id, packet.seq, b"")
+            self.rcv_next += 1
+        elif packet.seq < self.rcv_next:
+            self.duplicates += 1
+        else:
+            self.out_of_order += 1
+        ack = Packet(
+            PacketType.ACK,
+            packet.session_id,
+            self.rcv_next,
+            build_sack(self.received_sequences, self.rcv_next),
+        )
         await endpoint.send(encode(ack), peer)
 
 

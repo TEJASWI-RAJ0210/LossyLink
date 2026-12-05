@@ -62,14 +62,14 @@ class AckNoiseFilter:
 
     async def send(self, data: bytes, addr: Address) -> None:
         packet = decode(data)
-        if packet.type == PacketType.ACK and packet.seq == 0 and not self.duplicate_injected:
+        if packet.type == PacketType.ACK and packet.seq == 1 and not self.duplicate_injected:
             await self.endpoint.send(data, addr)
             await self.endpoint.send(data, addr)
             self.duplicate_injected = True
             return
-        if packet.type == PacketType.ACK and packet.seq == 1 and not self.reordered_injected:
-            future_ack = Packet(PacketType.ACK, packet.session_id, 2, b"")
-            await self.endpoint.send(encode(future_ack), addr)
+        if packet.type == PacketType.ACK and packet.seq == 2 and not self.reordered_injected:
+            stale_ack = Packet(PacketType.ACK, packet.session_id, 1, b"")
+            await self.endpoint.send(encode(stale_ack), addr)
             self.reordered_injected = True
         await self.endpoint.send(data, addr)
 

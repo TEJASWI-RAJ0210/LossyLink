@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from lossylink.config import MAX_PAYLOAD
+from lossylink.config import MAX_PAYLOAD, PROTOCOL_VERSION
 from lossylink.protocol.errors import PacketError
 from lossylink.protocol.packet import Packet, PacketType, decode, encode
 
@@ -61,3 +61,9 @@ def test_garbage_input_never_raises_unexpected_errors(data: bytes) -> None:
 def test_rejects_payload_larger_than_limit() -> None:
     with pytest.raises(PacketError):
         encode(Packet(PacketType.DATA, 1, 0, bytes(MAX_PAYLOAD + 1)))
+
+
+def test_protocol_version_is_two() -> None:
+    encoded = encode(Packet(PacketType.ACK, 1, 0, b""))
+    assert PROTOCOL_VERSION == 2
+    assert encoded[2] == 2

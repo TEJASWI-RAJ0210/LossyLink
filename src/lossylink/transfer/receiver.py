@@ -16,8 +16,8 @@ from lossylink.protocol.errors import PacketError
 from lossylink.protocol.packet import Packet, PacketType, decode, encode
 from lossylink.transfer.errors import TransferError
 from lossylink.transfer.hashing import sha256_file
+from lossylink.transport.base import Addr, Endpoint
 from lossylink.transport.clock import Clock, RealClock
-from lossylink.transport.udp import Address, UdpEndpoint
 
 _SHA256_PATTERN = re.compile(r"[0-9a-fA-F]{64}\Z")
 
@@ -26,7 +26,11 @@ class HelloMetadata(TypedDict):
     filename: str
     size: int
     chunk_size: int
+    total_chunks: int
     sha256: str
+    arq: str
+    window: int
+    fec_k: int
 
 
 @dataclass(slots=True)
@@ -41,7 +45,7 @@ class TransferResult:
 
 
 async def receive_file(
-    endpoint: UdpEndpoint,
+    endpoint: Endpoint,
     output_dir: str | Path,
     *,
     strategy: ReceiverStrategy | None = None,
@@ -59,6 +63,7 @@ async def receive_file(
     safe_name = _safe_filename(metadata["filename"])
     size = metadata["size"]
     chunk_size = metadata["chunk_size"]
+    total_chunks = metadata["total_chunks"]
     expected_sha256 = metadata["sha256"].lower()
     destination = _available_destination(destination_dir, safe_name)
     partial_path = destination.with_name(f"{destination.name}.part")
@@ -68,9 +73,25 @@ async def receive_file(
         PacketType.HELLO_ACK,
         session_id,
         0,
-        json.dumps({"accept": True, "have_chunks": []}, separators=(",", ":")).encode(),
+        json.dumps(
+            {
+                "accept": metadata["arq"] == "saw" and metadata["fec_k"] == 0,
+                "have_chunks": [],
+                "arq": metadata["arq"],
+                "window": metadata["window"],
+                "fec_k": metadata["fec_k"],
+            },
+            separators=(",", ":"),
+        ).encode(),
     )
     transfer_stats.start(transfer_clock)
+
+    if metadata["arq"] != "saw" or metadata["fec_k"] != 0:
+        try:
+            await _send(endpoint, hello_ack, peer, transfer_stats)
+        finally:
+            transfer_stats.finish(transfer_clock)
+        raise TransferError("This receiver currently supports Stop-and-Wait without FEC")
 
     verified = False
     final_ack = Packet(
@@ -125,7 +146,6 @@ async def receive_file(
                         transfer_stats.bytes_sent += len(packet.payload)
                 elif packet.type == PacketType.FIN:
                     await asyncio.to_thread(writer.flush)
-                    total_chunks = (size + chunk_size - 1) // chunk_size
                     completed_sequences: set[int] = getattr(
                         receiver_strategy, "received_sequences", set()
                     )
@@ -137,11 +157,21 @@ async def receive_file(
                         and fin_sha256 == expected_sha256
                         and actual_sha256 == expected_sha256
                     )
+                    transfer_stats.duplicates = getattr(receiver_strategy, "duplicates", 0)
+                    transfer_stats.out_of_order = getattr(receiver_strategy, "out_of_order", 0)
                     final_ack = Packet(
                         PacketType.FIN_ACK,
                         session_id,
                         0,
-                        json.dumps({"ok": verified}, separators=(",", ":")).encode(),
+                        json.dumps(
+                            {
+                                "ok": verified,
+                                "recovered_by_fec": transfer_stats.recovered_by_fec,
+                                "duplicates": transfer_stats.duplicates,
+                                "out_of_order": transfer_stats.out_of_order,
+                            },
+                            separators=(",", ":"),
+                        ).encode(),
                     )
                     await _send(endpoint, final_ack, peer, transfer_stats)
                     break
@@ -171,7 +201,7 @@ async def receive_file(
         raise
 
 
-async def _wait_for_hello(endpoint: UdpEndpoint) -> tuple[Packet, Address]:
+async def _wait_for_hello(endpoint: Endpoint) -> tuple[Packet, Addr]:
     while True:
         datagram = await endpoint.recv()
         if datagram is None:
@@ -197,20 +227,37 @@ def _parse_hello(payload: bytes) -> HelloMetadata:
     filename = value.get("filename")
     size = value.get("size")
     chunk_size = value.get("chunk_size")
+    total_chunks = value.get("total_chunks")
     sha256 = value.get("sha256")
+    arq = value.get("arq")
+    window = value.get("window")
+    fec_k = value.get("fec_k")
     if not isinstance(filename, str) or not filename.strip():
         raise TransferError("HELLO is missing a valid filename")
     if type(size) is not int or size < 0:
         raise TransferError("HELLO is missing a valid file size")
     if type(chunk_size) is not int or not 1 <= chunk_size <= MAX_PAYLOAD:
         raise TransferError("HELLO has an invalid chunk size")
+    expected_total = (size + chunk_size - 1) // chunk_size
+    if type(total_chunks) is not int or total_chunks != expected_total:
+        raise TransferError("HELLO has an invalid total chunk count")
     if not isinstance(sha256, str) or _SHA256_PATTERN.fullmatch(sha256) is None:
         raise TransferError("HELLO has an invalid SHA-256 digest")
+    if not isinstance(arq, str) or arq not in {"saw", "gbn", "sr"}:
+        raise TransferError("HELLO has an unsupported ARQ strategy")
+    if type(window) is not int or not 1 <= window <= 64:
+        raise TransferError("HELLO has an invalid window size")
+    if type(fec_k) is not int or fec_k < 0:
+        raise TransferError("HELLO has an invalid FEC block size")
     return {
         "filename": filename,
         "size": size,
         "chunk_size": chunk_size,
+        "total_chunks": total_chunks,
         "sha256": sha256,
+        "arq": arq,
+        "window": window,
+        "fec_k": fec_k,
     }
 
 
@@ -251,9 +298,9 @@ async def _open_binary(path: Path, mode: str) -> AsyncIterator[BinaryIO]:
 
 
 async def _send(
-    endpoint: UdpEndpoint,
+    endpoint: Endpoint,
     packet: Packet,
-    peer: Address,
+    peer: Addr,
     stats: TransferStats,
 ) -> None:
     await endpoint.send(encode(packet), peer)
@@ -261,9 +308,9 @@ async def _send(
 
 
 async def _send_error(
-    endpoint: UdpEndpoint,
+    endpoint: Endpoint,
     session_id: int,
-    peer: Address,
+    peer: Addr,
     code: str,
     message: str,
     stats: TransferStats,
@@ -278,8 +325,8 @@ async def _send_error(
 
 
 async def _reply_to_duplicate_fin(
-    endpoint: UdpEndpoint,
-    peer: Address,
+    endpoint: Endpoint,
+    peer: Addr,
     session_id: int,
     hello_ack: Packet,
     fin_ack: Packet,
