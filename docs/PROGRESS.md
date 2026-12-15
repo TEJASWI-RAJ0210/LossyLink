@@ -1,0 +1,21 @@
+# Progress
+
+## Task 0 — repository audit
+
+- Added `docs/STATE_AUDIT.md` and committed it as `786e934`.
+- Environment: Windows, Python 3.12.0rc3. `pytest -q`: 61 passed. `ruff check .`: clean. `mypy src`: clean. Strict mypy over tests reports 12 pre-existing annotation/protocol errors.
+- UDP loopback tests required execution outside the restricted sandbox; the full suite passed with socket access.
+
+## Task 2.2 — virtual time and memory transport (backfilled)
+
+- Added a `SelectorEventLoop` virtual clock, in-memory two-endpoint datagram network, loop-backed clock, and `tests/helpers/sim.py::run_transfer`.
+- `VirtualTimeLoop` fast-forwards timer waits and pauses virtual time while thread-backed file operations are outstanding. It uses a selector loop on Windows.
+- Verification: `await asyncio.sleep(1000)` advances virtual time by 1000 seconds in under 0.5 seconds; memory delivery tests pass.
+
+## Task 2.3 — network emulator core
+
+- Added validated `LinkConfig`/`GilbertElliott`, `LinkModel` queueing, loss, delay, reorder, and duplication behavior; added four named symmetric profiles.
+- Connected `MemoryNetwork` to separately seeded forward/reverse link models, with per-direction wire packet/byte counts.
+- Added deterministic, statistical, bandwidth, queue, jitter/order, duplication, profile, and end-to-end seeded-loss tests. Repeated seeded simulations produce identical `TransferStats`.
+- An initial full run exposed nondeterministic executor completion ordering; the virtual loop now pauses simulated time until its executor future is resolved. Repeated seeded transfers now produce identical stats.
+- Verification: full `pytest -q` — 79 passed in 223.70 seconds; `ruff check .` — clean; strict mypy across source and changed tests — clean.

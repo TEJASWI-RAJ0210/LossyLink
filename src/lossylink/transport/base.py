@@ -3,6 +3,7 @@
 from typing import Protocol
 
 Addr = tuple[str, int]
+Datagram = tuple[bytes, Addr]
 
 
 class Endpoint(Protocol):
@@ -15,7 +16,7 @@ class Endpoint(Protocol):
     async def send(self, data: bytes, addr: Addr) -> None:
         """Send one datagram."""
 
-    async def recv(self, timeout: float | None = None) -> tuple[bytes, Addr] | None:
+    async def recv(self, timeout: float | None = None) -> Datagram | None:
         """Receive a datagram, or return ``None`` on timeout or close."""
 
     def close(self) -> None:
