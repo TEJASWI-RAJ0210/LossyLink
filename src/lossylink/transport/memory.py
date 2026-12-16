@@ -1,114 +1,151 @@
-"""In-memory, deterministic two-endpoint datagram network."""
-
-from __future__ import annotations
+"""In-memory datagram endpoints connected through directional link models."""
 
 import asyncio
 import random
 from dataclasses import dataclass
 
 from lossylink.emulator.link import LinkConfig, LinkModel
-from lossylink.transport.base import Addr, Datagram
+from lossylink.transport.base import Addr, Endpoint
 
 
 @dataclass(slots=True)
-class DirectionStats:
-    """Wire traffic counters for one direction, including network duplicates."""
+class WireCounters:
+    """Packet and byte totals counted at each direction's sender."""
 
-    packets: int = 0
-    bytes: int = 0
-
-
-class MemoryNetwork:
-    """Connect one sender and receiver through independently seeded link models."""
-
-    def __init__(
-        self,
-        cfg_fwd: LinkConfig,
-        cfg_rev: LinkConfig,
-        seed: int | str,
-    ) -> None:
-        self.forward_stats = DirectionStats()
-        self.reverse_stats = DirectionStats()
-        self._links = {
-            "fwd": LinkModel(cfg_fwd, random.Random(f"{seed}:fwd")),
-            "rev": LinkModel(cfg_rev, random.Random(f"{seed}:rev")),
-        }
-        self.sender = MemoryEndpoint(self, "fwd", ("memory", 1), ("memory", 2))
-        self.receiver = MemoryEndpoint(self, "rev", ("memory", 2), ("memory", 1))
-
-    def endpoints(self) -> tuple[MemoryEndpoint, MemoryEndpoint]:
-        """Return the sender and receiver endpoints in that order."""
-        return self.sender, self.receiver
+    packets_fwd: int = 0
+    bytes_fwd: int = 0
+    packets_rev: int = 0
+    bytes_rev: int = 0
 
 
 class MemoryEndpoint:
-    """A datagram endpoint that schedules delivery through a MemoryNetwork."""
+    """One side of an in-memory UDP-style connection."""
 
     def __init__(
         self,
-        network: MemoryNetwork,
+        local_addr: Addr,
+        outgoing_link: LinkModel,
+        loop: asyncio.AbstractEventLoop,
+        counters: WireCounters,
         direction: str,
-        local_address: Addr,
-        peer_address: Addr,
     ) -> None:
-        self._network = network
+        self._local_addr = local_addr
+        self._peer: MemoryEndpoint | None = None
+        self._outgoing_link = outgoing_link
+        self._loop = loop
+        self._counters = counters
         self._direction = direction
-        self._local_address = local_address
-        self._peer_address = peer_address
-        self._queue: asyncio.Queue[Datagram | None] = asyncio.Queue()
+        self._queue: asyncio.Queue[tuple[bytes, Addr]] = asyncio.Queue()
+        self._waiter: asyncio.Future[tuple[bytes, Addr] | None] | None = None
         self._closed = False
 
     @property
     def local_addr(self) -> Addr:
-        return self._local_address
+        return self._local_addr
 
     async def send(self, data: bytes, addr: Addr) -> None:
         if self._closed:
             raise RuntimeError("memory endpoint is closed")
-        if addr != self._peer_address:
-            raise ValueError(f"unknown memory-network peer: {addr!r}")
-
-        loop = asyncio.get_running_loop()
-        link = self._network._links[self._direction]
-        delivery_times = link.transmit(len(data), loop.time())
-        stats = (
-            self._network.forward_stats
-            if self._direction == "fwd"
-            else self._network.reverse_stats
-        )
-        copies_on_wire = 1 + max(0, len(delivery_times) - 1)
-        stats.packets += copies_on_wire
-        stats.bytes += len(data) * copies_on_wire
-
-        peer = self._network.receiver if self._direction == "fwd" else self._network.sender
+        peer = self._peer
+        if peer is None or addr != peer.local_addr:
+            raise ValueError(f"unknown memory peer address: {addr}")
+        delivery_times = self._outgoing_link.transmit(len(data), self._loop.time())
+        self._count_wire(len(data))
         for delivery_time in delivery_times:
-            loop.call_at(delivery_time, peer._deliver, bytes(data), self._local_address)
+            self._loop.call_at(delivery_time, peer._deliver, data, self.local_addr)
 
-    async def recv(self, timeout: float | None = None) -> Datagram | None:
-        if self._closed and self._queue.empty():
-            return None
-        if timeout is None:
-            return await self._queue.get()
-        if timeout < 0.0:
+    async def recv(self, timeout: float | None = None) -> tuple[bytes, Addr] | None:
+        if timeout is not None and timeout < 0.0:
             raise ValueError("timeout cannot be negative")
-        try:
-            return await asyncio.wait_for(self._queue.get(), timeout)
-        except TimeoutError:
+        if not self._queue.empty():
+            return self._queue.get_nowait()
+        if self._closed:
             return None
-
-    def _deliver(self, data: bytes, addr: Addr) -> None:
-        if not self._closed:
-            self._queue.put_nowait((data, addr))
+        if self._waiter is not None:
+            raise RuntimeError("MemoryEndpoint supports one pending recv at a time")
+        waiter: asyncio.Future[tuple[bytes, Addr] | None] = self._loop.create_future()
+        self._waiter = waiter
+        timeout_handle = None
+        if timeout is not None:
+            timeout_handle = self._loop.call_later(timeout, self._resolve_waiter, waiter, None)
+        try:
+            return await waiter
+        finally:
+            if timeout_handle is not None:
+                timeout_handle.cancel()
+            if self._waiter is waiter:
+                self._waiter = None
 
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
-        self._queue.put_nowait(None)
+        if self._waiter is not None:
+            self._resolve_waiter(self._waiter, None)
+
+    def _deliver(self, data: bytes, addr: Addr) -> None:
+        if not self._closed:
+            if self._waiter is not None and not self._waiter.done():
+                self._resolve_waiter(self._waiter, (data, addr))
+            else:
+                self._queue.put_nowait((data, addr))
+
+    @staticmethod
+    def _resolve_waiter(
+        waiter: asyncio.Future[tuple[bytes, Addr] | None],
+        result: tuple[bytes, Addr] | None,
+    ) -> None:
+        if not waiter.done():
+            waiter.set_result(result)
+
+    def _count_wire(self, size: int) -> None:
+        if self._direction == "fwd":
+            self._counters.packets_fwd += 1
+            self._counters.bytes_fwd += size
+        else:
+            self._counters.packets_rev += 1
+            self._counters.bytes_rev += size
 
 
-class LoopClock:
-    """Clock adapter that reads time from the currently running event loop."""
+class MemoryNetwork:
+    """Connect two memory endpoints through forward and reverse link models."""
 
-    def now(self) -> float:
-        return asyncio.get_running_loop().time()
+    def __init__(
+        self,
+        cfg_fwd: LinkConfig,
+        cfg_rev: LinkConfig,
+        seed: int,
+        loop: asyncio.AbstractEventLoop | None = None,
+    ) -> None:
+        self.loop = loop or asyncio.get_running_loop()
+        self.counters = WireCounters()
+        self.link_fwd = LinkModel(cfg_fwd, random.Random(f"{seed}:fwd"))
+        self.link_rev = LinkModel(cfg_rev, random.Random(f"{seed}:rev"))
+        self.endpoint_a = MemoryEndpoint(
+            ("127.0.0.1", 20001),
+            self.link_fwd,
+            self.loop,
+            self.counters,
+            "fwd",
+        )
+        self.endpoint_b = MemoryEndpoint(
+            ("127.0.0.1", 20002),
+            self.link_rev,
+            self.loop,
+            self.counters,
+            "rev",
+        )
+        self.endpoint_a._peer = self.endpoint_b
+        self.endpoint_b._peer = self.endpoint_a
+
+    @property
+    def a(self) -> Endpoint:
+        return self.endpoint_a
+
+    @property
+    def b(self) -> Endpoint:
+        return self.endpoint_b
+
+    def close(self) -> None:
+        self.endpoint_a.close()
+        self.endpoint_b.close()

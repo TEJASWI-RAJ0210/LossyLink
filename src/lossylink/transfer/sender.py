@@ -29,17 +29,19 @@ async def send_file(
     arq: str = "saw",
     window: int = 1,
     fec_k: int = 0,
+    offload_io: bool = True,
 ) -> TransferStats:
     """Send a file and return counters after the receiver verifies its hash."""
     path = Path(file_path)
-    if not await asyncio.to_thread(path.is_file):
+    is_file = await asyncio.to_thread(path.is_file) if offload_io else path.is_file()
+    if not is_file:
         raise TransferError(f"File does not exist: {path}")
-    file_stat = await asyncio.to_thread(path.stat)
+    file_stat = await asyncio.to_thread(path.stat) if offload_io else path.stat()
     file_size = file_stat.st_size
-    checksum = await asyncio.to_thread(sha256_file, path)
+    checksum = await asyncio.to_thread(sha256_file, path) if offload_io else sha256_file(path)
     transfer_clock = clock or RealClock()
     transfer_stats = stats or TransferStats()
-    sender_strategy = strategy or StopAndWaitSender()
+    sender_strategy = strategy or StopAndWaitSender(offload_io=offload_io)
     if arq not in {"saw", "gbn", "sr"}:
         raise ValueError("arq must be one of: saw, gbn, sr")
     if not 1 <= window <= 64:
@@ -79,7 +81,7 @@ async def send_file(
             if hello_data.get(name) != expected:
                 raise TransferError(f"Receiver did not echo requested {name} setting")
 
-        source = await asyncio.to_thread(path.open, "rb")
+        source = await asyncio.to_thread(path.open, "rb") if offload_io else path.open("rb")  # noqa: ASYNC230
         try:
             await sender_strategy.send_chunks(
                 iter_chunks(source),
@@ -90,7 +92,10 @@ async def send_file(
                 transfer_stats,
             )
         finally:
-            await asyncio.to_thread(source.close)
+            if offload_io:
+                await asyncio.to_thread(source.close)
+            else:
+                source.close()
 
         fin = Packet(PacketType.FIN, session_id, 0, checksum.encode("ascii"))
         fin_ack = await _send_control_and_wait(

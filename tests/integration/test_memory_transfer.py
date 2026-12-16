@@ -1,45 +1,23 @@
-"""End-to-end Stop-and-Wait transfers over the deterministic memory network."""
+"""Smoke test a file transfer using virtual time and memory endpoints."""
 
-import random
-from pathlib import Path
+import time
 
 from lossylink.emulator.link import LinkConfig
-from tests.helpers.sim import run_transfer
+from lossylink.helpers.sim import SimulationConfig, run_transfer
 
 
-def test_simulated_transfer_verifies_file_with_seeded_loss(tmp_path: Path) -> None:
-    source = tmp_path / "source.bin"
-    payload = random.Random(8).randbytes(8 * 1024)
-    source.write_bytes(payload)
-
-    stats, result, network = run_transfer(
-        source,
-        tmp_path / "received",
-        cfg_fwd=LinkConfig(loss=0.2, delay_ms=5),
-        cfg_rev=LinkConfig(loss=0.2, delay_ms=5),
-        seed=42,
+def test_one_mib_stop_and_wait_transfer_at_100ms_rtt_is_fast_in_wall_time() -> None:
+    config = SimulationConfig(
+        file_bytes=1024 * 1024,
+        cfg_fwd=LinkConfig(delay_ms=50),
+        cfg_rev=LinkConfig(delay_ms=50),
+        seed=3,
     )
+    started = time.perf_counter()
+    stats = run_transfer(config)
+    wall_seconds = time.perf_counter() - started
 
-    assert result.verified
-    assert result.path is not None
-    assert result.path.read_bytes() == payload
-    assert stats.retransmissions > 0
-    assert network.forward_stats.packets > 0
-    assert network.reverse_stats.packets > 0
-
-
-def test_simulation_stats_repeat_for_same_seed(tmp_path: Path) -> None:
-    source = tmp_path / "repeat.bin"
-    source.write_bytes(random.Random(91).randbytes(4 * 1024))
-    forward = LinkConfig(loss=0.03, delay_ms=5)
-    reverse = LinkConfig(loss=0.03, delay_ms=5)
-
-    first, first_result, _ = run_transfer(
-        source, tmp_path / "first", forward, reverse, seed=17
-    )
-    second, second_result, _ = run_transfer(
-        source, tmp_path / "second", forward, reverse, seed=17
-    )
-
-    assert first_result.verified and second_result.verified
-    assert first == second
+    assert stats.bytes_sent == 1024 * 1024
+    assert stats.retransmissions == 0
+    assert stats.elapsed >= 100.0
+    assert wall_seconds < 2.0

@@ -1,1 +1,1 @@
-"""Deterministic network-emulation primitives."""
+"""Deterministic network simulation components."""
