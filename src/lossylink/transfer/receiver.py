@@ -51,10 +51,14 @@ async def receive_file(
     strategy: ReceiverStrategy | None = None,
     clock: Clock | None = None,
     stats: TransferStats | None = None,
+    offload_io: bool = True,
 ) -> TransferResult:
     """Receive one file, verify its hash, and rename it only on success."""
     destination_dir = Path(output_dir)
-    await asyncio.to_thread(destination_dir.mkdir, parents=True, exist_ok=True)
+    if offload_io:
+        await asyncio.to_thread(destination_dir.mkdir, parents=True, exist_ok=True)
+    else:
+        destination_dir.mkdir(parents=True, exist_ok=True)
     transfer_clock = clock or RealClock()
     transfer_stats = stats or TransferStats()
 
@@ -67,7 +71,7 @@ async def receive_file(
     expected_sha256 = metadata["sha256"].lower()
     destination = _available_destination(destination_dir, safe_name)
     partial_path = destination.with_name(f"{destination.name}.part")
-    receiver_strategy = strategy or StopAndWaitReceiver(chunk_size)
+    receiver_strategy = strategy or StopAndWaitReceiver(chunk_size, offload_io=offload_io)
     session_id = hello_packet.session_id
     hello_ack = Packet(
         PacketType.HELLO_ACK,
@@ -101,7 +105,7 @@ async def receive_file(
         b'{"ok":false}',
     )
     try:
-        async with _open_binary(partial_path, "x+b") as writer:
+        async with _open_binary(partial_path, "x+b", offload_io) as writer:
             await _send(endpoint, hello_ack, peer, transfer_stats)
             while True:
                 datagram = await endpoint.recv()
@@ -145,12 +149,18 @@ async def receive_file(
                     else:
                         transfer_stats.bytes_sent += len(packet.payload)
                 elif packet.type == PacketType.FIN:
-                    await asyncio.to_thread(writer.flush)
+                    if offload_io:
+                        await asyncio.to_thread(writer.flush)
+                    else:
+                        writer.flush()
                     completed_sequences: set[int] = getattr(
                         receiver_strategy, "received_sequences", set()
                     )
                     all_chunks_present = len(completed_sequences) == total_chunks
-                    actual_sha256 = await asyncio.to_thread(sha256_file, partial_path)
+                    if offload_io:
+                        actual_sha256 = await asyncio.to_thread(sha256_file, partial_path)
+                    else:
+                        actual_sha256 = sha256_file(partial_path)
                     fin_sha256 = packet.payload.decode("ascii", errors="ignore").lower()
                     verified = (
                         all_chunks_present
@@ -177,7 +187,10 @@ async def receive_file(
                     break
 
         if verified:
-            await asyncio.to_thread(partial_path.rename, destination)
+            if offload_io:
+                await asyncio.to_thread(partial_path.rename, destination)
+            else:
+                partial_path.rename(destination)
             transfer_stats.bytes_sent = size
         transfer_stats.finish(transfer_clock)
         await _reply_to_duplicate_fin(
@@ -289,12 +302,20 @@ def _expected_chunk_length(sequence: int, size: int, chunk_size: int) -> int | N
 
 
 @asynccontextmanager
-async def _open_binary(path: Path, mode: str) -> AsyncIterator[BinaryIO]:
-    writer = cast(BinaryIO, await asyncio.to_thread(path.open, mode))
+async def _open_binary(
+    path: Path, mode: str, offload_io: bool
+) -> AsyncIterator[BinaryIO]:
+    if offload_io:
+        writer = cast(BinaryIO, await asyncio.to_thread(path.open, mode))
+    else:
+        writer = cast(BinaryIO, path.open(mode))
     try:
         yield writer
     finally:
-        await asyncio.to_thread(writer.close)
+        if offload_io:
+            await asyncio.to_thread(writer.close)
+        else:
+            writer.close()
 
 
 async def _send(

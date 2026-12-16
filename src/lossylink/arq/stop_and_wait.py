@@ -21,13 +21,19 @@ logger = logging.getLogger(__name__)
 class StopAndWaitSender:
     """Send one data chunk at a time and retry it until its ACK arrives."""
 
-    def __init__(self, rto: float = RTO, max_retries: int = MAX_RETRIES) -> None:
+    def __init__(
+        self,
+        rto: float = RTO,
+        max_retries: int = MAX_RETRIES,
+        offload_io: bool = True,
+    ) -> None:
         if rto <= 0.0:
             raise ValueError("rto must be positive")
         if max_retries < 1:
             raise ValueError("max_retries must be at least one")
         self.rto = rto
         self.max_retries = max_retries
+        self.offload_io = offload_io
 
     async def send_chunks(
         self,
@@ -40,7 +46,13 @@ class StopAndWaitSender:
     ) -> None:
         iterator = iter(chunks)
         sequence = 0
-        while chunk := await asyncio.to_thread(next, iterator, None):
+        while True:
+            if self.offload_io:
+                chunk = await asyncio.to_thread(next, iterator, None)
+            else:
+                chunk = next(iterator, None)
+            if not chunk:
+                break
             packet = Packet(PacketType.DATA, session_id, sequence, chunk)
             stats.bytes_sent += len(chunk)
             timeouts = 0
@@ -100,10 +112,11 @@ class StopAndWaitSender:
 class StopAndWaitReceiver:
     """Write each chunk once while ACKing every copy, including duplicates."""
 
-    def __init__(self, chunk_size: int) -> None:
+    def __init__(self, chunk_size: int, offload_io: bool = True) -> None:
         if chunk_size <= 0:
             raise ValueError("chunk_size must be positive")
         self.chunk_size = chunk_size
+        self.offload_io = offload_io
         self.received_sequences: set[int] = set()
         self.rcv_next = 0
         self.duplicates = 0
@@ -119,9 +132,12 @@ class StopAndWaitReceiver:
         if packet.type != PacketType.DATA:
             raise ValueError("StopAndWaitReceiver can only handle DATA packets")
         if packet.seq == self.rcv_next:
-            await asyncio.to_thread(
-                _write_chunk, writer, packet.seq * self.chunk_size, packet.payload
-            )
+            if self.offload_io:
+                await asyncio.to_thread(
+                    _write_chunk, writer, packet.seq * self.chunk_size, packet.payload
+                )
+            else:
+                _write_chunk(writer, packet.seq * self.chunk_size, packet.payload)
             self.received_sequences.add(packet.seq)
             self.rcv_next += 1
         elif packet.seq < self.rcv_next:
