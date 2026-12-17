@@ -17,3 +17,6 @@ pyvenv.cfg
 build/
 dist/
 *.egg-info/
+
+received/
+sample.bin
