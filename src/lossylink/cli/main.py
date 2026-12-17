@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from lossylink.arq.base import TransferStats
+from lossylink.emulator.profiles import profile_names, profile_pair
+from lossylink.emulator.proxy import run_proxy
 from lossylink.transfer.errors import TransferError
 from lossylink.transfer.receiver import receive_file
 from lossylink.transfer.sender import send_file
@@ -18,12 +20,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _make_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "emu":
+            target = _parse_address(args.target, parser)
+            return asyncio.run(
+                _run_emulator(args.listen, target, args.profile, args.seed)
+            )
         if args.command == "send":
             peer = _parse_address(args.to, parser)
             return asyncio.run(_run_send(args.file, peer, args.drop, args.seed, args.arq))
         return asyncio.run(_run_receive(args.port, args.out, args.drop, args.seed))
     except KeyboardInterrupt:
-        print("Transfer interrupted.", file=sys.stderr)
+        message = "Proxy stopped." if args.command == "emu" else "Transfer interrupted."
+        print(message, file=sys.stderr)
         return 130
 
 
@@ -43,6 +51,12 @@ def _make_parser() -> argparse.ArgumentParser:
     send.add_argument("--drop", type=_drop_rate, default=0.0)
     send.add_argument("--seed", type=int)
     send.add_argument("--arq", choices=("saw",), default="saw")
+
+    emulator = commands.add_parser("emu", help="run a real-time UDP impairment proxy")
+    emulator.add_argument("--listen", type=_port_number, default=9001)
+    emulator.add_argument("--target", required=True, metavar="HOST:PORT")
+    emulator.add_argument("--profile", choices=profile_names(), default="hostel_wifi")
+    emulator.add_argument("--seed", type=int, default=0)
     return parser
 
 
@@ -92,6 +106,21 @@ async def _run_receive(
     if result.path is not None:
         print(f"Saved to: {result.path}")
     return 0 if result.verified else 1
+
+
+async def _run_emulator(
+    listen_port: int,
+    target: Address,
+    profile: str,
+    seed: int,
+) -> int:
+    try:
+        cfg_fwd, cfg_rev = profile_pair(profile)
+        await run_proxy(("0.0.0.0", listen_port), target, cfg_fwd, cfg_rev, seed)
+    except OSError as error:
+        print(f"Proxy failed: {error}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def _print_summary(filename: str, size: int, stats: TransferStats, verified: bool) -> None:

@@ -19,3 +19,10 @@
 - Added deterministic, statistical, bandwidth, queue, jitter/order, duplication, profile, and end-to-end seeded-loss tests. Repeated seeded simulations produce identical `TransferStats`.
 - An initial full run exposed nondeterministic executor completion ordering; the virtual loop now pauses simulated time until its executor future is resolved. Repeated seeded transfers now produce identical stats.
 - Verification: full `pytest -q` — 79 passed in 223.70 seconds; `ruff check .` — clean; strict mypy across source and changed tests — clean.
+
+## Task 2.4 — real-time UDP proxy
+
+- Added `lossylink emu` CLI options and a one-client UDP proxy with separate seeded forward/reverse link models, target resolution, delayed forwarding, and Windows timer-resolution management.
+- Added a real loopback transfer test using 5% loss. It verifies the output hash and checks that the proxy drops packets and the sender retransmits.
+- Verification: proxy loopback integration passed with 5% loss, retransmissions, and SHA-256 verification; `python -m lossylink emu --help` lists the expected options; full `pytest -q` — 84 passed in 225.45 seconds; `ruff check .` and `mypy src` are clean.
+- The current branch's merge commit had reduced `emulator/link.py` to a delay-only stub while retaining profiles that require the Task 2.3 API. Restored the feature-complete model from the earlier Task 2.3 commit as a prerequisite for the proxy.
