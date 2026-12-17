@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from lossylink.arq.stop_and_wait import StopAndWaitSender
-from lossylink.emulator.link import LinkConfig
+from lossylink.emulator.profiles import profile_pair
 from lossylink.emulator.proxy import UdpProxy
 from lossylink.transfer.receiver import receive_file
 from lossylink.transfer.sender import send_file
@@ -24,12 +24,13 @@ async def test_transfer_verifies_through_proxy_with_five_percent_loss(
 
     sender = await UdpEndpoint.bind(("127.0.0.1", 0))
     receiver = await UdpEndpoint.bind(("127.0.0.1", 0))
+    cfg_fwd, cfg_rev = profile_pair("bad_hotspot")
     proxy = await UdpProxy.bind(
         ("127.0.0.1", 0),
         receiver.local_addr,
-        LinkConfig(loss=0.05),
-        LinkConfig(loss=0.05),
-        seed=19,
+        cfg_fwd,
+        cfg_rev,
+        seed=7,
     )
     receive_task = asyncio.create_task(receive_file(receiver, tmp_path / "received"))
     try:

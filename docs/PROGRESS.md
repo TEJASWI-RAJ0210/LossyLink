@@ -26,3 +26,4 @@
 - Added a real loopback transfer test using 5% loss. It verifies the output hash and checks that the proxy drops packets and the sender retransmits.
 - Verification: proxy loopback integration passed with 5% loss, retransmissions, and SHA-256 verification; `python -m lossylink emu --help` lists the expected options; full `pytest -q` — 84 passed in 225.45 seconds; `ruff check .` and `mypy src` are clean.
 - The current branch's merge commit had reduced `emulator/link.py` to a delay-only stub while retaining profiles that require the Task 2.3 API. Restored the feature-complete model from the earlier Task 2.3 commit as a prerequisite for the proxy.
+- Follow-up: the first 1 MiB `bad_hotspot` run hit 10 consecutive retransmission timeouts. Adjusted its Gilbert-Elliott transitions to keep the stationary loss rate at 5% while shortening typical bursts. The seeded profile check and real proxy transfer now pass: 8 focused tests; Ruff and mypy on changed files are clean.

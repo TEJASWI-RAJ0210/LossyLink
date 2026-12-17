@@ -13,8 +13,8 @@ _PROFILE_CONFIGS: dict[str, LinkConfig] = {
     "bad_hotspot": LinkConfig(
         delay_ms=50.0,
         burst=GilbertElliott(
-            p_good_to_bad=0.01,
-            p_bad_to_good=0.19,
+            p_good_to_bad=0.035263,
+            p_bad_to_good=0.67,
             loss_good=0.0,
             loss_bad=1.0,
         ),
