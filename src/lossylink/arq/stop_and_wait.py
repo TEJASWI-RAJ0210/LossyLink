@@ -7,7 +7,8 @@ from collections.abc import Iterable
 from typing import BinaryIO
 
 from lossylink.arq.base import TransferStats
-from lossylink.config import MAX_RETRIES, RTO
+from lossylink.arq.rto import INITIAL_RTO, RtoEstimator
+from lossylink.config import MAX_RETRIES
 from lossylink.protocol.errors import PacketError
 from lossylink.protocol.packet import Packet, PacketType, decode, encode
 from lossylink.protocol.sack import build_sack
@@ -23,17 +24,20 @@ class StopAndWaitSender:
 
     def __init__(
         self,
-        rto: float = RTO,
+        rto: float = INITIAL_RTO,
         max_retries: int = MAX_RETRIES,
         offload_io: bool = True,
     ) -> None:
-        if rto <= 0.0:
-            raise ValueError("rto must be positive")
         if max_retries < 1:
             raise ValueError("max_retries must be at least one")
-        self.rto = rto
+        self.rto_estimator = RtoEstimator(initial_rto=rto)
         self.max_retries = max_retries
         self.offload_io = offload_io
+
+    @property
+    def rto(self) -> float:
+        """Return the current retransmission timeout in seconds."""
+        return self.rto_estimator.rto
 
     async def send_chunks(
         self,
@@ -56,6 +60,7 @@ class StopAndWaitSender:
             packet = Packet(PacketType.DATA, session_id, sequence, chunk)
             stats.bytes_sent += len(chunk)
             timeouts = 0
+            sent_at = clock.now()
             while True:
                 await endpoint.send(encode(packet), peer)
                 stats.packets_sent += 1
@@ -63,8 +68,12 @@ class StopAndWaitSender:
                     endpoint, peer, session_id, sequence, clock, stats
                 )
                 if ack:
+                    # A retransmitted packet makes the ACK's RTT ambiguous.
+                    if timeouts == 0:
+                        self.rto_estimator.add_sample(clock.now() - sent_at)
                     break
                 timeouts += 1
+                self.rto_estimator.on_timeout()
                 if timeouts >= self.max_retries:
                     raise TransferError(
                         f"No ACK for data chunk {sequence} after {timeouts} timeouts"
