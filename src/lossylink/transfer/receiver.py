@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, TypedDict, cast
+from typing import BinaryIO, Literal, TypedDict, cast
 
 from lossylink.arq.base import ReceiverStrategy, TransferStats
 from lossylink.arq.stop_and_wait import StopAndWaitReceiver
@@ -303,7 +303,7 @@ def _expected_chunk_length(sequence: int, size: int, chunk_size: int) -> int | N
 
 @asynccontextmanager
 async def _open_binary(
-    path: Path, mode: str, offload_io: bool
+    path: Path, mode: Literal["x+b"], offload_io: bool
 ) -> AsyncIterator[BinaryIO]:
     if offload_io:
         writer = cast(BinaryIO, await asyncio.to_thread(path.open, mode))
