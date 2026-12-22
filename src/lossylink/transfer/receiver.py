@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Literal, TypedDict, cast
+from typing import BinaryIO, TypedDict, cast
 
 from lossylink.arq.base import ReceiverStrategy, TransferStats
 from lossylink.arq.stop_and_wait import StopAndWaitReceiver
@@ -105,7 +105,7 @@ async def receive_file(
         b'{"ok":false}',
     )
     try:
-        async with _open_binary(partial_path, "x+b", offload_io) as writer:
+        async with _open_binary(partial_path, offload_io) as writer:
             await _send(endpoint, hello_ack, peer, transfer_stats)
             while True:
                 datagram = await endpoint.recv()
@@ -303,12 +303,15 @@ def _expected_chunk_length(sequence: int, size: int, chunk_size: int) -> int | N
 
 @asynccontextmanager
 async def _open_binary(
-    path: Path, mode: Literal["x+b"], offload_io: bool
+    path: Path, offload_io: bool
 ) -> AsyncIterator[BinaryIO]:
+    def open_writer() -> BinaryIO:
+        return cast(BinaryIO, path.open("x+b"))
+
     if offload_io:
-        writer = cast(BinaryIO, await asyncio.to_thread(path.open, mode))
+        writer = await asyncio.to_thread(open_writer)
     else:
-        writer = cast(BinaryIO, path.open(mode))
+        writer = open_writer()
     try:
         yield writer
     finally:
