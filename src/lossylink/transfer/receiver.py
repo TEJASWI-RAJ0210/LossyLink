@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import BinaryIO, TypedDict, cast
 
 from lossylink.arq.base import ReceiverStrategy, TransferStats
+from lossylink.arq.go_back_n import GoBackNReceiver
 from lossylink.arq.stop_and_wait import StopAndWaitReceiver
 from lossylink.config import MAX_PAYLOAD, MAX_RETRIES, RTO
 from lossylink.protocol.errors import PacketError
@@ -71,7 +72,13 @@ async def receive_file(
     expected_sha256 = metadata["sha256"].lower()
     destination = _available_destination(destination_dir, safe_name)
     partial_path = destination.with_name(f"{destination.name}.part")
-    receiver_strategy = strategy or StopAndWaitReceiver(chunk_size, offload_io=offload_io)
+    receiver_strategy: ReceiverStrategy
+    if strategy is not None:
+        receiver_strategy = strategy
+    elif metadata["arq"] == "gbn":
+        receiver_strategy = GoBackNReceiver(chunk_size, offload_io=offload_io)
+    else:
+        receiver_strategy = StopAndWaitReceiver(chunk_size, offload_io=offload_io)
     session_id = hello_packet.session_id
     hello_ack = Packet(
         PacketType.HELLO_ACK,
@@ -79,7 +86,7 @@ async def receive_file(
         0,
         json.dumps(
             {
-                "accept": metadata["arq"] == "saw" and metadata["fec_k"] == 0,
+                "accept": metadata["arq"] in {"saw", "gbn"} and metadata["fec_k"] == 0,
                 "have_chunks": [],
                 "arq": metadata["arq"],
                 "window": metadata["window"],
@@ -90,12 +97,12 @@ async def receive_file(
     )
     transfer_stats.start(transfer_clock)
 
-    if metadata["arq"] != "saw" or metadata["fec_k"] != 0:
+    if metadata["arq"] not in {"saw", "gbn"} or metadata["fec_k"] != 0:
         try:
             await _send(endpoint, hello_ack, peer, transfer_stats)
         finally:
             transfer_stats.finish(transfer_clock)
-        raise TransferError("This receiver currently supports Stop-and-Wait without FEC")
+        raise TransferError("This receiver supports saw and gbn without FEC")
 
     verified = False
     final_ack = Packet(

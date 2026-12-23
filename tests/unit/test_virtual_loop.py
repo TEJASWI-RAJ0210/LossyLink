@@ -49,6 +49,19 @@ def test_sleepers_wake_in_deadline_order() -> None:
     assert run(scenario()) == ["first", "middle", "later"]
 
 
+def test_nearby_timers_do_not_fire_early() -> None:
+    async def scenario() -> list[float]:
+        loop = asyncio.get_running_loop()
+        observed: list[float] = []
+        loop.call_later(0.010, lambda: observed.append(loop.time()))
+        await asyncio.sleep(0.001)
+        assert observed == []
+        await asyncio.sleep(0.020)
+        return observed
+
+    assert run(scenario()) == pytest.approx([0.010])
+
+
 def test_cancelled_timer_does_not_hide_the_next_live_timer() -> None:
     async def scenario() -> float:
         loop = asyncio.get_running_loop()

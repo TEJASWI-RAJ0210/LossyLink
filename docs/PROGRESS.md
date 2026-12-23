@@ -34,3 +34,11 @@
 - Stop-and-Wait now updates the data timeout from ACK RTT samples and skips samples for retransmitted chunks under Karn's rule. Control-packet timers retain their existing settings.
 - Added tests for hand-calculated estimates, convergence, bounds, backoff, invalid samples, and Karn's rule.
 - Verification: full `pytest -q` — 93 passed in 354.36 seconds; `ruff check .` and `mypy src` are clean.
+
+## Task 2.6 — fixed window and Go-Back-N
+
+- Added the `WindowController` interface and `FixedWindow`, plus Go-Back-N with a single base timer, cumulative ACKs, Karn-safe RTT samples, and window-wide retransmission on timeout.
+- Negotiated `gbn` through HELLO and wired `send --arq gbn --window N` to the sender and receiver. The default GBN window is 64 chunks.
+- The goodput test exposed early virtual timer callbacks on Windows due to the host clock resolution. Set the virtual loop's scheduling resolution to 1 ns and added a regression test.
+- Verification: full `pytest -q` — 138 passed in 394.96 seconds; the additional GBN UDP CLI-path test passed separately. The virtual impairment matrix covers 0%, 5%, and 20% loss, reordering, duplication, and three seeds. Ruff and uncached mypy across `src experiments scripts` passed.
+- Selective Repeat and pacing remain for later tasks.

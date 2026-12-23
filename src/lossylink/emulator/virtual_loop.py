@@ -14,6 +14,8 @@ class VirtualTimeLoop(asyncio.SelectorEventLoop):
     def __init__(self) -> None:
         super().__init__()
         self._vtime = 0.0
+        # Virtual deadlines need not inherit the host clock's coarse resolution.
+        self._clock_resolution = 1e-9
 
     def time(self) -> float:
         return self._vtime

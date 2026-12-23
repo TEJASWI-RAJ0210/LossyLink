@@ -6,7 +6,9 @@ import random
 from pathlib import Path
 
 from lossylink.arq.base import SenderStrategy, TransferStats
+from lossylink.arq.go_back_n import GoBackNSender
 from lossylink.arq.stop_and_wait import StopAndWaitSender
+from lossylink.cc.fixed import MAX_WINDOW, FixedWindow
 from lossylink.config import MAX_PAYLOAD, MAX_RETRIES, RTO
 from lossylink.protocol.errors import PacketError
 from lossylink.protocol.packet import Packet, PacketType, decode, encode
@@ -27,7 +29,7 @@ async def send_file(
     stats: TransferStats | None = None,
     rng: random.Random | None = None,
     arq: str = "saw",
-    window: int = 1,
+    window: int | None = None,
     fec_k: int = 0,
     offload_io: bool = True,
 ) -> TransferStats:
@@ -41,13 +43,22 @@ async def send_file(
     checksum = await asyncio.to_thread(sha256_file, path) if offload_io else sha256_file(path)
     transfer_clock = clock or RealClock()
     transfer_stats = stats or TransferStats()
-    sender_strategy = strategy or StopAndWaitSender(offload_io=offload_io)
     if arq not in {"saw", "gbn", "sr"}:
         raise ValueError("arq must be one of: saw, gbn, sr")
+    if window is None:
+        window = 1 if arq == "saw" else MAX_WINDOW
     if not 1 <= window <= 64:
         raise ValueError("window must be between 1 and 64")
     if fec_k < 0:
         raise ValueError("fec_k cannot be negative")
+    if strategy is not None:
+        sender_strategy = strategy
+    elif arq == "saw":
+        sender_strategy = StopAndWaitSender(offload_io=offload_io)
+    elif arq == "gbn":
+        sender_strategy = GoBackNSender(FixedWindow(window), offload_io=offload_io)
+    else:
+        raise ValueError("Selective Repeat is not implemented yet")
     session_id = (rng or random.SystemRandom()).getrandbits(32)
     transfer_stats.start(transfer_clock)
 

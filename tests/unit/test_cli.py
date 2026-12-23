@@ -37,3 +37,17 @@ def test_emulator_command_parses_target_profile_and_seed() -> None:
     assert args.target == "127.0.0.1:9000"
     assert args.profile == "bad_hotspot"
     assert args.seed == 7
+
+
+def test_send_command_accepts_gbn_and_window() -> None:
+    args = _make_parser().parse_args(
+        ["send", "sample.bin", "--to", "127.0.0.1:9000", "--arq", "gbn", "--window", "32"]
+    )
+    assert args.arq == "gbn"
+    assert args.window == 32
+
+
+@pytest.mark.parametrize("window", ["0", "65", "invalid"])
+def test_send_command_rejects_invalid_window(window: str) -> None:
+    with pytest.raises(SystemExit):
+        _make_parser().parse_args(["send", "sample.bin", "--to", "127.0.0.1:9000", "--window", window])

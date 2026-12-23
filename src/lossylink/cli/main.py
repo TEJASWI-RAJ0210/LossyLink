@@ -27,7 +27,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         if args.command == "send":
             peer = _parse_address(args.to, parser)
-            return asyncio.run(_run_send(args.file, peer, args.drop, args.seed, args.arq))
+            return asyncio.run(_run_send(args.file, peer, args.drop, args.seed, args.arq, args.window))
         return asyncio.run(_run_receive(args.port, args.out, args.drop, args.seed))
     except KeyboardInterrupt:
         message = "Proxy stopped." if args.command == "emu" else "Transfer interrupted."
@@ -50,7 +50,8 @@ def _make_parser() -> argparse.ArgumentParser:
     send.add_argument("--to", required=True, metavar="HOST:PORT")
     send.add_argument("--drop", type=_drop_rate, default=0.0)
     send.add_argument("--seed", type=int)
-    send.add_argument("--arq", choices=("saw",), default="saw")
+    send.add_argument("--arq", choices=("saw", "gbn"), default="saw")
+    send.add_argument("--window", type=_window_size, default=None)
 
     emulator = commands.add_parser("emu", help="run a real-time UDP impairment proxy")
     emulator.add_argument("--listen", type=_port_number, default=9001)
@@ -66,13 +67,13 @@ async def _run_send(
     drop_rate: float,
     seed: int | None,
     arq: str,
+    window: int | None = None,
 ) -> int:
-    del arq  # Stop-and-Wait is the only strategy implemented in Week 1.
     endpoint: UdpEndpoint | None = None
     stats = TransferStats()
     try:
         endpoint = await UdpEndpoint.bind(("0.0.0.0", 0), drop_rate=drop_rate, seed=seed)
-        stats = await send_file(file_path, endpoint, peer, stats=stats)
+        stats = await send_file(file_path, endpoint, peer, stats=stats, arq=arq, window=window)
     except (OSError, TransferError) as error:
         _print_summary(file_path.name, _file_size(file_path), stats, False)
         print(f"Transfer failed: {error}", file=sys.stderr)
@@ -161,6 +162,16 @@ def _drop_rate(value: str) -> float:
     if not 0.0 <= drop_rate <= 1.0:
         raise argparse.ArgumentTypeError("drop rate must be between 0 and 1")
     return drop_rate
+
+
+def _window_size(value: str) -> int:
+    try:
+        size = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("window must be an integer") from error
+    if not 1 <= size <= 64:
+        raise argparse.ArgumentTypeError("window must be between 1 and 64")
+    return size
 
 
 def _file_size(path: Path) -> int:
