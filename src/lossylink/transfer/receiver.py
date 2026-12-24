@@ -11,6 +11,7 @@ from typing import BinaryIO, TypedDict, cast
 
 from lossylink.arq.base import ReceiverStrategy, TransferStats
 from lossylink.arq.go_back_n import GoBackNReceiver
+from lossylink.arq.selective_repeat import SelectiveRepeatReceiver
 from lossylink.arq.stop_and_wait import StopAndWaitReceiver
 from lossylink.config import MAX_PAYLOAD, MAX_RETRIES, RTO
 from lossylink.protocol.errors import PacketError
@@ -77,6 +78,8 @@ async def receive_file(
         receiver_strategy = strategy
     elif metadata["arq"] == "gbn":
         receiver_strategy = GoBackNReceiver(chunk_size, offload_io=offload_io)
+    elif metadata["arq"] == "sr":
+        receiver_strategy = SelectiveRepeatReceiver(chunk_size, offload_io=offload_io)
     else:
         receiver_strategy = StopAndWaitReceiver(chunk_size, offload_io=offload_io)
     session_id = hello_packet.session_id
@@ -86,7 +89,7 @@ async def receive_file(
         0,
         json.dumps(
             {
-                "accept": metadata["arq"] in {"saw", "gbn"} and metadata["fec_k"] == 0,
+                "accept": metadata["arq"] in {"saw", "gbn", "sr"} and metadata["fec_k"] == 0,
                 "have_chunks": [],
                 "arq": metadata["arq"],
                 "window": metadata["window"],
@@ -97,12 +100,12 @@ async def receive_file(
     )
     transfer_stats.start(transfer_clock)
 
-    if metadata["arq"] not in {"saw", "gbn"} or metadata["fec_k"] != 0:
+    if metadata["arq"] not in {"saw", "gbn", "sr"} or metadata["fec_k"] != 0:
         try:
             await _send(endpoint, hello_ack, peer, transfer_stats)
         finally:
             transfer_stats.finish(transfer_clock)
-        raise TransferError("This receiver supports saw and gbn without FEC")
+        raise TransferError("This receiver supports saw, gbn and sr without FEC")
 
     verified = False
     final_ack = Packet(

@@ -50,7 +50,7 @@ def _make_parser() -> argparse.ArgumentParser:
     send.add_argument("--to", required=True, metavar="HOST:PORT")
     send.add_argument("--drop", type=_drop_rate, default=0.0)
     send.add_argument("--seed", type=int)
-    send.add_argument("--arq", choices=("saw", "gbn"), default="saw")
+    send.add_argument("--arq", choices=("saw", "gbn", "sr"), default="saw")
     send.add_argument("--window", type=_window_size, default=None)
 
     emulator = commands.add_parser("emu", help="run a real-time UDP impairment proxy")

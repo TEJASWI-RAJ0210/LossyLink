@@ -38,6 +38,7 @@ class MemoryEndpoint:
         self._queue: asyncio.Queue[tuple[bytes, Addr]] = asyncio.Queue()
         self._waiter: asyncio.Future[tuple[bytes, Addr] | None] | None = None
         self._closed = False
+        self._scheduled_deliveries: dict[float, list[tuple[bytes, Addr]]] = {}
 
     @property
     def local_addr(self) -> Addr:
@@ -52,7 +53,18 @@ class MemoryEndpoint:
         delivery_times = self._outgoing_link.transmit(len(data), self._loop.time())
         self._count_wire(len(data))
         for delivery_time in delivery_times:
-            self._loop.call_at(delivery_time, peer._deliver, data, self.local_addr)
+            peer._schedule_delivery(delivery_time, data, self.local_addr)
+
+    def _schedule_delivery(self, when: float, data: bytes, addr: Addr) -> None:
+        # asyncio does not preserve insertion order for equal-time timers.
+        if when not in self._scheduled_deliveries:
+            self._scheduled_deliveries[when] = []
+            self._loop.call_at(when, self._deliver_scheduled, when)
+        self._scheduled_deliveries[when].append((data, addr))
+
+    def _deliver_scheduled(self, when: float) -> None:
+        for data, addr in self._scheduled_deliveries.pop(when):
+            self._deliver(data, addr)
 
     async def recv(self, timeout: float | None = None) -> tuple[bytes, Addr] | None:
         if timeout is not None and timeout < 0.0:

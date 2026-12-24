@@ -42,3 +42,11 @@
 - The goodput test exposed early virtual timer callbacks on Windows due to the host clock resolution. Set the virtual loop's scheduling resolution to 1 ns and added a regression test.
 - Verification: full `pytest -q` — 138 passed in 394.96 seconds; the additional GBN UDP CLI-path test passed separately. The virtual impairment matrix covers 0%, 5%, and 20% loss, reordering, duplication, and three seeds. Ruff and uncached mypy across `src experiments scripts` passed.
 - Selective Repeat and pacing remain for later tasks.
+
+## Task 2.7 — Selective Repeat
+
+- Added per-chunk deadlines with a lazily cleaned min-heap, cumulative/SACK processing, Karn-safe RTT sampling, and three-later-ACK fast retransmission.
+- Added a 64-chunk receiver bitmap and wired `--arq sr` through HELLO negotiation and the CLI.
+- Fixed memory transport ordering for equal-time deliveries, which could otherwise create artificial reordering during virtual tests.
+- Verified the impairment matrix at 0%, 5%, and 20% loss across reordering, duplication, and three seeds. Comparative tests at 5% and 10% loss showed higher goodput and fewer retransmissions than GBN for the tested seed.
+- Verification: full `pytest -q` — 178 passed in 385.79 seconds. Both windowed UDP CLI-path tests passed separately after adding SR coverage. Ruff and uncached mypy across `src experiments scripts` passed.

@@ -21,7 +21,9 @@ class _LoopClock:
         return asyncio.get_running_loop().time()
 
 
-def _transfer(source: Path, output: Path, link: LinkConfig, seed: int) -> TransferStats:
+def _transfer(
+    source: Path, output: Path, link: LinkConfig, seed: int, arq: str = "gbn"
+) -> TransferStats:
     async def transfer() -> TransferStats:
         network = MemoryNetwork(link, link, seed)
         clock = _LoopClock()
@@ -33,7 +35,7 @@ def _transfer(source: Path, output: Path, link: LinkConfig, seed: int) -> Transf
                 source,
                 network.a,
                 network.b.local_addr,
-                arq="gbn",
+                arq=arq,
                 clock=clock,
                 rng=random.Random(seed),
                 offload_io=False,
@@ -85,14 +87,15 @@ def test_gbn_window_limited_goodput(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_gbn_cli_send_over_udp(tmp_path: Path) -> None:
+@pytest.mark.parametrize("arq", ["gbn", "sr"])
+async def test_windowed_cli_send_over_udp(tmp_path: Path, arq: str) -> None:
     source = tmp_path / "source.bin"
     contents = random.Random(4).randbytes(96 * 1024 + 7)
     source.write_bytes(contents)
     receiver = await UdpEndpoint.bind(("127.0.0.1", 0))
     task = asyncio.create_task(receive_file(receiver, tmp_path / "out"))
     try:
-        status = await _run_send(source, receiver.local_addr, 0.0, 4, "gbn", 32)
+        status = await _run_send(source, receiver.local_addr, 0.0, 4, arq, 32)
         result = await task
         assert status == 0
         assert result.verified

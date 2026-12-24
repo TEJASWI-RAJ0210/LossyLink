@@ -7,6 +7,7 @@ from pathlib import Path
 
 from lossylink.arq.base import SenderStrategy, TransferStats
 from lossylink.arq.go_back_n import GoBackNSender
+from lossylink.arq.selective_repeat import SelectiveRepeatSender
 from lossylink.arq.stop_and_wait import StopAndWaitSender
 from lossylink.cc.fixed import MAX_WINDOW, FixedWindow
 from lossylink.config import MAX_PAYLOAD, MAX_RETRIES, RTO
@@ -58,7 +59,7 @@ async def send_file(
     elif arq == "gbn":
         sender_strategy = GoBackNSender(FixedWindow(window), offload_io=offload_io)
     else:
-        raise ValueError("Selective Repeat is not implemented yet")
+        sender_strategy = SelectiveRepeatSender(FixedWindow(window), offload_io=offload_io)
     session_id = (rng or random.SystemRandom()).getrandbits(32)
     transfer_stats.start(transfer_clock)
 
