@@ -50,3 +50,11 @@
 - Fixed memory transport ordering for equal-time deliveries, which could otherwise create artificial reordering during virtual tests.
 - Verified the impairment matrix at 0%, 5%, and 20% loss across reordering, duplication, and three seeds. Comparative tests at 5% and 10% loss showed higher goodput and fewer retransmissions than GBN for the tested seed.
 - Verification: full `pytest -q` — 178 passed in 385.79 seconds. Both windowed UDP CLI-path tests passed separately after adding SR coverage. Ruff and uncached mypy across `src experiments scripts` passed.
+
+## Task 2.8 — statistics, tracing and Week 2 experiments
+
+- Added transfer counters, RTT/RTO samples, 50 ms traces, and CLI `--trace` and `--profile` options.
+- Ran the complete 270-row virtual grid and generated four PNG plots. 267 transfers verified. Three SAW runs at 20% loss, seed 2, reached the retry limit.
+- The expected GBN-over-SAW ordering did not hold in the virtual grid. Queue checks confirmed tail drops from 64-chunk bursts into a 64 KiB queue and GBN's sensitivity to gaps. See `docs/EXPERIMENTS.md` for measured results.
+- Ran all 18 real-time proxy validation transfers successfully. Agreement within 20% was inconsistent. A timing check measured real send-burst spacing and RTT differences and documented the limits of virtual-time comparisons.
+- Verification: full regression suite 179 passed in 375 seconds; three additional deterministic stats/trace tests passed separately. Ruff and uncached mypy across `src experiments scripts` passed.

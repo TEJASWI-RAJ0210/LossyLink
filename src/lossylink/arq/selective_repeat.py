@@ -81,8 +81,10 @@ class SelectiveRepeatSender:
             else:
                 chunk.send_time = now
                 stats.bytes_sent += len(chunk.data)
+                stats.unique_chunks += 1
             await endpoint.send(encode(Packet(PacketType.DATA, session_id, seq, chunk.data)), peer)
             stats.packets_sent += 1
+            stats.data_packets_sent += 1
             chunk.deadline = now + self.rto_estimator.rto
             heapq.heappush(deadlines, (chunk.deadline, seq))
 
@@ -101,6 +103,8 @@ class SelectiveRepeatSender:
                     pending[next_seq] = chunk
                     await transmit(next_seq, chunk, False)
                     next_seq += 1
+                    stats.timing(self.rto_estimator.rto, self.rto_estimator.srtt,
+                                 window, base, sum(not c.acked for c in pending.values()))
                 if base == next_seq:
                     continue
                 # ACKs and retransmissions leave obsolete entries in the heap.
@@ -118,6 +122,8 @@ class SelectiveRepeatSender:
                     heapq.heappop(deadlines)
                     self.rto_estimator.on_timeout()
                     self.cc.on_timeout()
+                    stats.timing(self.rto_estimator.rto, self.rto_estimator.srtt,
+                                 window, base, sum(not c.acked for c in pending.values()))
                     await transmit(seq, pending[seq], True)
                     continue
                 if isinstance(response, Exception):
@@ -161,6 +167,9 @@ class SelectiveRepeatSender:
                 while base < next_seq and pending[base].acked:
                     del pending[base]
                     base += 1
+                stats.timing(self.rto_estimator.rto, self.rto_estimator.srtt,
+                             window, base, sum(not c.acked for c in pending.values()),
+                             sample=sample is not None)
         finally:
             reader.cancel()
             try:

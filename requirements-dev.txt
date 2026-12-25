@@ -3,3 +3,4 @@ hypothesis
 pytest-asyncio
 ruff
 mypy
+matplotlib

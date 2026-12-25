@@ -59,11 +59,14 @@ class StopAndWaitSender:
                 break
             packet = Packet(PacketType.DATA, session_id, sequence, chunk)
             stats.bytes_sent += len(chunk)
+            stats.unique_chunks += 1
             timeouts = 0
             sent_at = clock.now()
             while True:
                 await endpoint.send(encode(packet), peer)
                 stats.packets_sent += 1
+                stats.data_packets_sent += 1
+                stats.timing(self.rto, self.rto_estimator.srtt, 1, sequence, 1)
                 ack = await self._wait_for_ack(
                     endpoint, peer, session_id, sequence, clock, stats
                 )
@@ -71,9 +74,12 @@ class StopAndWaitSender:
                     # A retransmitted packet makes the ACK's RTT ambiguous.
                     if timeouts == 0:
                         self.rto_estimator.add_sample(clock.now() - sent_at)
+                    stats.timing(self.rto, self.rto_estimator.srtt, 1, sequence + 1, 0,
+                                 sample=timeouts == 0)
                     break
                 timeouts += 1
                 self.rto_estimator.on_timeout()
+                stats.timing(self.rto, self.rto_estimator.srtt, 1, sequence, 1)
                 if timeouts >= self.max_retries:
                     raise TransferError(
                         f"No ACK for data chunk {sequence} after {timeouts} timeouts"

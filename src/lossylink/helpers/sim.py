@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lossylink.arq.base import TransferStats
-from lossylink.arq.stop_and_wait import StopAndWaitSender
 from lossylink.emulator.link import LinkConfig
 from lossylink.emulator.virtual_loop import VirtualTimeLoop
 from lossylink.transfer.receiver import receive_file
@@ -24,6 +23,9 @@ class SimulationConfig:
     cfg_fwd: LinkConfig = field(default_factory=lambda: LinkConfig(delay_ms=50.0))
     cfg_rev: LinkConfig = field(default_factory=lambda: LinkConfig(delay_ms=50.0))
     seed: int = 1
+    arq: str = "saw"
+    window: int | None = None
+    trace: bool = False
 
 
 class _LoopClock(Clock):
@@ -39,7 +41,7 @@ async def _simulate(config: SimulationConfig, loop: VirtualTimeLoop) -> Transfer
         raise ValueError("file_bytes cannot be negative")
     network = MemoryNetwork(config.cfg_fwd, config.cfg_rev, config.seed, loop=loop)
     try:
-        with tempfile.TemporaryDirectory(prefix="lossylink-virtual-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix=".lossylink-virtual-", dir=Path.cwd()) as temp_dir:
             root = Path(temp_dir)
             source = root / "source.bin"
             source.write_bytes(random.Random(config.seed).randbytes(config.file_bytes))
@@ -57,7 +59,9 @@ async def _simulate(config: SimulationConfig, loop: VirtualTimeLoop) -> Transfer
                     source,
                     network.endpoint_a,
                     network.endpoint_b.local_addr,
-                    strategy=StopAndWaitSender(rto=0.2, offload_io=False),
+                    arq=config.arq,
+                    window=config.window,
+                    stats=TransferStats(trace_enabled=config.trace),
                     clock=clock,
                     rng=random.Random(config.seed),
                     offload_io=False,
@@ -65,6 +69,8 @@ async def _simulate(config: SimulationConfig, loop: VirtualTimeLoop) -> Transfer
                 result = await receiver_task
                 if not result.verified:
                     raise RuntimeError("virtual-time transfer failed verification")
+                stats.wire_bytes_fwd = network.counters.bytes_fwd
+                stats.wire_bytes_rev = network.counters.bytes_rev
                 return stats
             finally:
                 if not receiver_task.done():

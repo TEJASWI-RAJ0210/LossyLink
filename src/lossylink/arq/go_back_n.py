@@ -76,7 +76,11 @@ class GoBackNSender:
                     )
                     stats.bytes_sent += len(chunk)
                     stats.packets_sent += 1
+                    stats.unique_chunks += 1
+                    stats.data_packets_sent += 1
                     next_seq += 1
+                    stats.timing(self.rto_estimator.rto, self.rto_estimator.srtt,
+                                 window, base, next_seq - base)
                 if base == next_seq:
                     continue
                 assert deadline is not None
@@ -88,6 +92,8 @@ class GoBackNSender:
                     timeouts += 1
                     self.rto_estimator.on_timeout()
                     self.cc.on_timeout()
+                    stats.timing(self.rto_estimator.rto, self.rto_estimator.srtt,
+                                 window, base, next_seq - base)
                     if timeouts >= self.max_retries:
                         raise TransferError(
                             f"No ACK for data chunk {base} after {timeouts} timeouts"
@@ -99,6 +105,7 @@ class GoBackNSender:
                             encode(Packet(PacketType.DATA, session_id, seq, pending[seq])), peer
                         )
                         stats.packets_sent += 1
+                        stats.data_packets_sent += 1
                         stats.retransmissions += 1
                     deadline = clock.now() + self.rto_estimator.rto
                     continue
@@ -123,6 +130,8 @@ class GoBackNSender:
                 for seq in range(base, cum):
                     del pending[seq], send_time[seq], retransmitted[seq]
                 base = cum
+                stats.timing(self.rto_estimator.rto, self.rto_estimator.srtt,
+                             window, base, next_seq - base, sample=sample is not None)
                 timeouts = 0
                 deadline = clock.now() + self.rto_estimator.rto if base < next_seq else None
         finally:

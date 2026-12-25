@@ -8,7 +8,7 @@ from pathlib import Path
 
 from lossylink.arq.base import TransferStats
 from lossylink.emulator.profiles import profile_names, profile_pair
-from lossylink.emulator.proxy import run_proxy
+from lossylink.emulator.proxy import UdpProxy, run_proxy
 from lossylink.transfer.errors import TransferError
 from lossylink.transfer.receiver import receive_file
 from lossylink.transfer.sender import send_file
@@ -27,7 +27,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         if args.command == "send":
             peer = _parse_address(args.to, parser)
-            return asyncio.run(_run_send(args.file, peer, args.drop, args.seed, args.arq, args.window))
+            return asyncio.run(_run_send(args.file, peer, args.drop, args.seed, args.arq,
+                                         args.window, args.trace, args.profile))
         return asyncio.run(_run_receive(args.port, args.out, args.drop, args.seed))
     except KeyboardInterrupt:
         message = "Proxy stopped." if args.command == "emu" else "Transfer interrupted."
@@ -52,6 +53,8 @@ def _make_parser() -> argparse.ArgumentParser:
     send.add_argument("--seed", type=int)
     send.add_argument("--arq", choices=("saw", "gbn", "sr"), default="saw")
     send.add_argument("--window", type=_window_size, default=None)
+    send.add_argument("--trace", type=Path, help="write a 50 ms transfer trace to CSV")
+    send.add_argument("--profile", choices=profile_names(), help="apply a local impairment proxy")
 
     emulator = commands.add_parser("emu", help="run a real-time UDP impairment proxy")
     emulator.add_argument("--listen", type=_port_number, default=9001)
@@ -68,10 +71,17 @@ async def _run_send(
     seed: int | None,
     arq: str,
     window: int | None = None,
+    trace: Path | None = None,
+    profile: str | None = None,
 ) -> int:
     endpoint: UdpEndpoint | None = None
-    stats = TransferStats()
+    proxy: UdpProxy | None = None
+    stats = TransferStats(trace_enabled=trace is not None)
     try:
+        if profile is not None:
+            fwd, rev = profile_pair(profile)
+            proxy = await UdpProxy.bind(("0.0.0.0", 0), peer, fwd, rev, seed or 0)
+            peer = ("127.0.0.1", proxy.local_addr[1])
         endpoint = await UdpEndpoint.bind(("0.0.0.0", 0), drop_rate=drop_rate, seed=seed)
         stats = await send_file(file_path, endpoint, peer, stats=stats, arq=arq, window=window)
     except (OSError, TransferError) as error:
@@ -81,6 +91,10 @@ async def _run_send(
     finally:
         if endpoint is not None:
             endpoint.close()
+        if proxy is not None:
+            proxy.close()
+        if trace is not None:
+            stats.write_trace(trace)
     _print_summary(file_path.name, _file_size(file_path), stats, True)
     return 0
 

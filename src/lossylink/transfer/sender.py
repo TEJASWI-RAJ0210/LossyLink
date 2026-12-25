@@ -20,6 +20,29 @@ from lossylink.transport.base import Addr, Endpoint
 from lossylink.transport.clock import Clock, RealClock
 
 
+class _CountingEndpoint:
+    def __init__(self, endpoint: Endpoint, stats: TransferStats) -> None:
+        self.endpoint = endpoint
+        self.stats = stats
+
+    @property
+    def local_addr(self) -> Addr:
+        return self.endpoint.local_addr
+
+    async def send(self, data: bytes, addr: Addr) -> None:
+        await self.endpoint.send(data, addr)
+        self.stats.wire_bytes_fwd += len(data)
+
+    async def recv(self, timeout: float | None = None) -> tuple[bytes, Addr] | None:
+        result = await self.endpoint.recv(timeout)
+        if result is not None:
+            self.stats.wire_bytes_rev += len(result[0])
+        return result
+
+    def close(self) -> None:
+        self.endpoint.close()
+
+
 async def send_file(
     file_path: str | Path,
     endpoint: Endpoint,
@@ -44,6 +67,7 @@ async def send_file(
     checksum = await asyncio.to_thread(sha256_file, path) if offload_io else sha256_file(path)
     transfer_clock = clock or RealClock()
     transfer_stats = stats or TransferStats()
+    endpoint = _CountingEndpoint(endpoint, transfer_stats)
     if arq not in {"saw", "gbn", "sr"}:
         raise ValueError("arq must be one of: saw, gbn, sr")
     if window is None:
@@ -62,6 +86,10 @@ async def send_file(
         sender_strategy = SelectiveRepeatSender(FixedWindow(window), offload_io=offload_io)
     session_id = (rng or random.SystemRandom()).getrandbits(32)
     transfer_stats.start(transfer_clock)
+    sampler = (
+        asyncio.create_task(transfer_stats.sample_trace(transfer_clock))
+        if transfer_stats.trace_enabled else None
+    )
 
     hello = Packet(
         PacketType.HELLO,
@@ -121,9 +149,17 @@ async def send_file(
             if type(value) is not int or value < 0:
                 raise TransferError(f"FIN_ACK contains an invalid {field} count")
             setattr(transfer_stats, field, value)
+        transfer_stats.completed = True
+        transfer_stats.verified = True
         return transfer_stats
     finally:
         transfer_stats.finish(transfer_clock)
+        if sampler is not None:
+            sampler.cancel()
+            try:
+                await sampler
+            except asyncio.CancelledError:
+                pass
 
 
 async def _send_control_and_wait(
@@ -148,7 +184,7 @@ async def _send_control_and_wait(
             raise TransferError(
                 f"No {expected_type.name} received after {timeouts} timeouts"
             )
-        stats.retransmissions += 1
+        # Control retries are excluded from the data retransmission ratio.
 
 
 async def _wait_for_type(
