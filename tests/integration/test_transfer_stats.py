@@ -10,6 +10,14 @@ from lossylink.helpers.sim import SimulationConfig, run_transfer
 
 
 @pytest.mark.parametrize("arq", ["saw", "gbn", "sr"])
+def test_no_loss_virtual_link_needs_no_retransmissions(arq: str) -> None:
+    link = LinkConfig(delay_ms=25, bandwidth_bps=20_000_000, queue_bytes=128 * 1024)
+    stats = run_transfer(SimulationConfig(file_bytes=128 * 1024, cfg_fwd=link, cfg_rev=link, arq=arq))
+    assert stats.verified
+    assert stats.retransmissions == 0
+
+
+@pytest.mark.parametrize("arq", ["saw", "gbn", "sr"])
 def test_seeded_stats_and_trace_are_repeatable(tmp_path: Path, arq: str) -> None:
     link = LinkConfig(delay_ms=25, loss=0.05, bandwidth_bps=20_000_000)
     cfg = SimulationConfig(
