@@ -58,3 +58,10 @@
 - The expected GBN-over-SAW ordering did not hold in the virtual grid. Queue checks confirmed tail drops from 64-chunk bursts into a 64 KiB queue and GBN's sensitivity to gaps. See `docs/EXPERIMENTS.md` for measured results.
 - Ran all 18 real-time proxy validation transfers successfully. Agreement within 20% was inconsistent. A timing check measured real send-burst spacing and RTT differences and documented the limits of virtual-time comparisons.
 - Verification: full regression suite 179 passed in 375 seconds; three additional deterministic stats/trace tests passed separately. Ruff and uncached mypy across `src experiments scripts` passed.
+
+## Task 3.1 — experiment harness
+
+- Added YAML scenario expansion, stable run IDs, sequential CSV execution and resume, environment metadata, and explicit failure records.
+- Added matplotlib plots with standard-deviation error bars and a Markdown summary with success rates. Default grids use the implemented fixed window without FEC. Future controller and FEC combinations are recorded as unavailable until their tasks land.
+- Ran the default 45-run virtual grid. All 45 verified. Re-running the command left the CSV unchanged and regenerated the three plots and summary.
+- Verification: full `pytest -q` passed 187 tests in 399.24 seconds. Ruff and uncached mypy across `src experiments scripts` passed.

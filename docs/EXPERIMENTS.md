@@ -58,3 +58,15 @@ Means of the two measured seeds, in decimal MB/s
 All 18 real-time transfers verified. Agreement within 20% was not consistently achieved. In particular, the virtual sender submits a whole window at one virtual instant, while the real sender reads chunks through the thread executor and the OS schedules socket operations. The timing check measured a 47 ms first GBN burst at zero loss in its 256 KiB real transfer, with zero proxy drops. The virtual queue check recorded 32 tail drops at zero loss for its 1 MiB transfer. These measurements explain the large zero-loss GBN discrepancy and show why the virtual grid should not be used to predict wall-clock throughput.
 
 The short timing check also measured a 54.7 ms real SRTT for zero-loss Stop-and-Wait versus 50.4 ms virtually. The real-time subset has only two seeds, and packet arrival and loss decisions can diverge as scheduling changes. The SR 5% results varied substantially between seeds. Both environments ranked SR above SAW above GBN at 5% loss in this subset. See the individual rows in `week2_realtime.csv` and `week2_timing_check.csv`.
+
+## Week 3 harness
+
+Run the supported baseline grids from the repository root.
+
+```text
+python experiments/run_all.py --scenarios experiments/scenarios.yaml --out experiments/results/week3.csv
+```
+
+The command appends results sequentially, skips existing run IDs, and writes PNGs to `experiments/plots/week3` and the summary to `experiments/results/summary.md`. Each cell uses at least five seeds. Goodput means and sample standard deviations use verified runs only. Success rate includes all attempted runs in the denominator. An interrupted run can be resumed with the same command.
+
+The default grids use the available fixed window without FEC. Reno-like, delay-based and FEC configurations require their respective later tasks. The harness records unavailable combinations with `completed=False`, `verified=False` and an error. Use a new output path when rerunning those combinations after implementation. The CSV includes the current Git HEAD, Python version and UTC timestamp. Uncommitted changes are not represented by the commit hash.

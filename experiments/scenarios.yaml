@@ -1,0 +1,24 @@
+# Supported Week 3 baseline. Add delay_based, reno and nonzero fec_k
+# after their implementations land in Tasks 3.2, 3.4 and 3.5.
+defaults:
+  mode: virtual
+  file_bytes: 10485760
+  bandwidth_mbps: 20
+  queue_kb: 64
+  chunk_size: 1024
+  window: 64
+  loss_model: random
+  seeds: [1, 2, 3, 4, 5]
+grids:
+  - name: loss_sweep
+    arq: [sr]
+    cc: [fixed]
+    fec_k: [0]
+    loss: [0, 0.5, 1, 2, 5, 10, 20]
+    rtt_ms: [50]
+  - name: rtt_sweep
+    arq: [sr]
+    cc: [fixed]
+    fec_k: [0]
+    loss: [2]
+    rtt_ms: [20, 50, 200]
