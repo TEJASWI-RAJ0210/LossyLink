@@ -10,6 +10,7 @@ from lossylink.arq.go_back_n import GoBackNSender
 from lossylink.arq.selective_repeat import SelectiveRepeatSender
 from lossylink.arq.stop_and_wait import StopAndWaitSender
 from lossylink.cc.fixed import MAX_WINDOW, FixedWindow
+from lossylink.cc.reno import RenoWindow
 from lossylink.config import MAX_PAYLOAD, MAX_RETRIES, RTO
 from lossylink.protocol.errors import PacketError
 from lossylink.protocol.packet import Packet, PacketType, decode, encode
@@ -55,6 +56,7 @@ async def send_file(
     arq: str = "saw",
     window: int | None = None,
     fec_k: int = 0,
+    cc: str = "fixed",
     offload_io: bool = True,
 ) -> TransferStats:
     """Send a file and return counters after the receiver verifies its hash."""
@@ -76,6 +78,8 @@ async def send_file(
         raise ValueError("window must be between 1 and 64")
     if fec_k < 0:
         raise ValueError("fec_k cannot be negative")
+    if cc not in {"fixed", "reno"} or (cc == "reno" and arq != "sr"):
+        raise ValueError("Reno-like (UDP) requires Selective Repeat")
     if strategy is not None:
         sender_strategy = strategy
     elif arq == "saw":
@@ -83,7 +87,8 @@ async def send_file(
     elif arq == "gbn":
         sender_strategy = GoBackNSender(FixedWindow(window), offload_io=offload_io)
     else:
-        sender_strategy = SelectiveRepeatSender(FixedWindow(window), offload_io=offload_io)
+        controller = RenoWindow(transfer_clock, window) if cc == "reno" else FixedWindow(window)
+        sender_strategy = SelectiveRepeatSender(controller, offload_io=offload_io)
     session_id = (rng or random.SystemRandom()).getrandbits(32)
     transfer_stats.start(transfer_clock)
     sampler = (

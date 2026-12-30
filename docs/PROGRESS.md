@@ -65,3 +65,10 @@
 - Added matplotlib plots with standard-deviation error bars and a Markdown summary with success rates. Default grids use the implemented fixed window without FEC. Future controller and FEC combinations are recorded as unavailable until their tasks land.
 - Ran the default 45-run virtual grid. All 45 verified. Re-running the command left the CSV unchanged and regenerated the three plots and summary.
 - Verification: full `pytest -q` passed 187 tests in 399.24 seconds. Ruff and uncached mypy across `src experiments scripts` passed.
+
+## Task 3.2 — Reno-like (UDP)
+
+- Added slow start, additive increase, per-RTT loss reduction and timeout reset to a capped window controller. Wired `--cc reno` to Selective Repeat and the experiment harness.
+- Ran the 40-run virtual comparison. All runs verified. Mean Reno-like (UDP) goodput fell from 0.5987 MB/s at 0% loss to 0.0541 MB/s at 10% loss.
+- Generated the 1% loss window trace and plot. The 64-chunk cap permits about 64 KiB per RTT. See `docs/EXPERIMENTS.md` for parameters and results.
+- Verification: full `pytest -q` passed 190 tests in 404.71 seconds. Ruff and uncached mypy across `src experiments scripts` passed.

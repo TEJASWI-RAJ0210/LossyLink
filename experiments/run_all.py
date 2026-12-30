@@ -161,7 +161,8 @@ def run_one(spec: RunSpec, commit: str) -> dict[str, object]:
     # Later tasks supply these controllers and FEC. Never label a fixed-window
     # run as a different controller or claim FEC was enabled when it was absent.
     if (
-        spec.cc != "fixed"
+        spec.cc not in {"fixed", "reno"}
+        or (spec.cc == "reno" and spec.arq != "sr")
         or spec.fec_k != 0
         or spec.loss_model != "random"
         or spec.chunk_size != MAX_PAYLOAD
@@ -185,6 +186,7 @@ def run_one(spec: RunSpec, commit: str) -> dict[str, object]:
                 seed=spec.seed,
                 arq=spec.arq,
                 window=spec.window,
+                cc=spec.cc,
             )
         )
         row.update(

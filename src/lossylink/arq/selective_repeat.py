@@ -104,7 +104,7 @@ class SelectiveRepeatSender:
                     await transmit(next_seq, chunk, False)
                     next_seq += 1
                     stats.timing(self.rto_estimator.rto, self.rto_estimator.srtt,
-                                 window, base, sum(not c.acked for c in pending.values()))
+                                 self.cc.window(), base, sum(not c.acked for c in pending.values()))
                 if base == next_seq:
                     continue
                 # ACKs and retransmissions leave obsolete entries in the heap.
@@ -123,7 +123,7 @@ class SelectiveRepeatSender:
                     self.rto_estimator.on_timeout()
                     self.cc.on_timeout()
                     stats.timing(self.rto_estimator.rto, self.rto_estimator.srtt,
-                                 window, base, sum(not c.acked for c in pending.values()))
+                                 self.cc.window(), base, sum(not c.acked for c in pending.values()))
                     await transmit(seq, pending[seq], True)
                     continue
                 if isinstance(response, Exception):
@@ -168,7 +168,7 @@ class SelectiveRepeatSender:
                     del pending[base]
                     base += 1
                 stats.timing(self.rto_estimator.rto, self.rto_estimator.srtt,
-                             window, base, sum(not c.acked for c in pending.values()),
+                             self.cc.window(), base, sum(not c.acked for c in pending.values()),
                              sample=sample is not None)
         finally:
             reader.cancel()

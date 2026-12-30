@@ -44,6 +44,8 @@ def summarize(source: Path, directory: Path, summary: Path) -> None:
         handle.write(
             "Goodput averages exclude unverified runs. SD is the sample standard deviation.\n\n"
         )
+        if any(row["cc"] == "reno" for row in rows):
+            handle.write("Reno-like (UDP) is capped at 64 chunks, about 64 KiB per RTT.\n\n")
         handle.write(
             "| ARQ | CC | W | FEC | Loss % | RTT ms | Mbps | KiB queue | Bytes | Seeds | Verified | Success | Goodput MB/s | SD |\n"
         )
@@ -57,8 +59,9 @@ def summarize(source: Path, directory: Path, summary: Path) -> None:
             ]
             avg = f"{mean(values):.6f}" if values else "—"
             sd = f"{stdev(values):.6f}" if len(values) > 1 else "—"
+            cc_label = "Reno-like (UDP)" if cell["cc"] == "reno" else cell["cc"]
             handle.write(
-                f"| {cell['arq']} | {cell['cc']} | {cell['window']} | {cell['fec_k']} "
+                f"| {cell['arq']} | {cc_label} | {cell['window']} | {cell['fec_k']} "
                 f"| {cell['loss']} | {cell['rtt_ms']} | {cell['bw_mbps']} "
                 f"| {cell['queue_kb']} | {cell['file_bytes']} | {len(group)} "
                 f"| {len(values)} | {len(values) / len(group):.1%} | {avg} | {sd} |\n"
@@ -82,7 +85,7 @@ def summarize(source: Path, directory: Path, summary: Path) -> None:
             xs = sorted(points)
             settings = dict(zip(series_fields, key, strict=True))
             label = (
-                f"{settings['arq']} / {settings['cc']} / W={settings['window']} / "
+                f"{settings['arq']} / {'Reno-like (UDP)' if settings['cc'] == 'reno' else settings['cc']} / W={settings['window']} / "
                 f"FEC={settings['fec_k']} / "
                 f"{'RTT=' + settings['rtt_ms'] + ' ms' if xfield == 'loss' else 'loss=' + settings['loss'] + '%'}"
             )

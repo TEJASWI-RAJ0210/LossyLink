@@ -26,6 +26,7 @@ class SimulationConfig:
     arq: str = "saw"
     window: int | None = None
     trace: bool = False
+    cc: str = "fixed"
 
 
 class _LoopClock(Clock):
@@ -61,6 +62,7 @@ async def _simulate(config: SimulationConfig, loop: VirtualTimeLoop) -> Transfer
                     network.endpoint_b.local_addr,
                     arq=config.arq,
                     window=config.window,
+                    cc=config.cc,
                     stats=TransferStats(trace_enabled=config.trace),
                     clock=clock,
                     rng=random.Random(config.seed),

@@ -13,7 +13,7 @@ def test_scenarios_expand_and_resume(tmp_path: Path) -> None:
     assert len(specs) == 45
     assert len({s.run_id for s in specs}) == len(specs)
     small = replace(specs[0], file_bytes=2048)
-    unavailable = replace(small, cc="reno")
+    unavailable = replace(small, cc="delay_based")
     output = tmp_path / "runs.csv"
     run_grid([small, unavailable], output, limit=1)
     run_grid([small, unavailable], output)

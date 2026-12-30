@@ -1,0 +1,16 @@
+defaults:
+  mode: virtual
+  file_bytes: 2097152
+  bandwidth_mbps: 20
+  queue_kb: 64
+  chunk_size: 1024
+  window: 64
+  loss_model: random
+  seeds: [1, 2, 3, 4, 5]
+grids:
+  - name: reno_loss_comparison
+    arq: [sr]
+    cc: [fixed, reno]
+    fec_k: [0]
+    loss: [0, 1, 5, 10]
+    rtt_ms: [50]

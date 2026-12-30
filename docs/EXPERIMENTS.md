@@ -69,4 +69,25 @@ python experiments/run_all.py --scenarios experiments/scenarios.yaml --out exper
 
 The command appends results sequentially, skips existing run IDs, and writes PNGs to `experiments/plots/week3` and the summary to `experiments/results/summary.md`. Each cell uses at least five seeds. Goodput means and sample standard deviations use verified runs only. Success rate includes all attempted runs in the denominator. An interrupted run can be resumed with the same command.
 
-The default grids use the available fixed window without FEC. Reno-like, delay-based and FEC configurations require their respective later tasks. The harness records unavailable combinations with `completed=False`, `verified=False` and an error. Use a new output path when rerunning those combinations after implementation. The CSV includes the current Git HEAD, Python version and UTC timestamp. Uncommitted changes are not represented by the commit hash.
+The default grids use the fixed window without FEC. Delay-based and FEC configurations require their respective later tasks. The harness records unavailable combinations with `completed=False`, `verified=False` and an error. Use a new output path when rerunning those combinations after implementation. The CSV includes the current Git HEAD, Python version and UTC timestamp. Uncommitted changes are not represented by the commit hash.
+
+## Reno-like (UDP)
+
+Reno-like (UDP) runs on Selective Repeat. Its window is capped at 64 chunks, about 64 KiB per RTT. It is a simplified congestion controller for the UDP protocol. The cap and the emulated 64 KiB queue affect the comparison.
+
+```text
+python experiments/run_all.py --scenarios experiments/reno_scenarios.yaml --out experiments/results/reno.csv --no-plots
+python experiments/plot.py --csv experiments/results/reno.csv --plots experiments/plots/reno --summary experiments/results/reno_summary.md
+python -m experiments.reno_trace
+```
+
+The 2 MiB, 20 Mbps, 50 ms RTT virtual sweep verified all 40 runs. Mean goodput across five seeds in MB/s was
+
+| Loss | Fixed | Reno-like (UDP) |
+|---|---:|---:|
+| 0% | 1.1381 | 0.5987 |
+| 1% | 0.8379 | 0.1727 |
+| 5% | 0.4166 | 0.0864 |
+| 10% | 0.3846 | 0.0541 |
+
+The window trace uses 1% loss and 200 ms RTT. See `experiments/plots/reno/window.png` and its accompanying CSV.
