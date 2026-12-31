@@ -72,3 +72,11 @@
 - Ran the 40-run virtual comparison. All runs verified. Mean Reno-like (UDP) goodput fell from 0.5987 MB/s at 0% loss to 0.0541 MB/s at 10% loss.
 - Generated the 1% loss window trace and plot. The 64-chunk cap permits about 64 KiB per RTT. See `docs/EXPERIMENTS.md` for parameters and results.
 - Verification: full `pytest -q` passed 190 tests in 404.71 seconds. Ruff and uncached mypy across `src experiments scripts` passed.
+
+## Task 3.3 — real TCP baseline
+
+- Added the TCP server/client with streaming SHA-256 verification, large socket buffers and CSV output.
+- Added the Windows clumsy procedure, including matched settings, five repeats and separate real-hardware records.
+- The TCP CLI passed a 1 MiB loopback transfer with SHA-256 verification. Ruff and uncached mypy passed.
+- Clumsy measurements **NOT RUN (needs Windows + clumsy)**.
+- Full `pytest -q` passed 192 tests in 405.14 seconds.
