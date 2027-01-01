@@ -32,7 +32,7 @@ def test_scenarios_expand_and_resume(tmp_path: Path) -> None:
 
 def test_unavailable_configuration_is_not_mislabeled() -> None:
     spec = load_specs(Path("experiments/scenarios.yaml"))[0]
-    row = run_one(replace(spec, fec_k=10), "test")
+    row = run_one(replace(spec, cc="delay_based"), "test")
     assert row["completed"] is False
     assert row["verified"] is False
     assert row["error"]

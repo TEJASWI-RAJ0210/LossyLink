@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 
 from lossylink.config import MAGIC, MAX_PAYLOAD, PROTOCOL_VERSION
+from lossylink.fec.xor_parity import REPAIR_SIZE
 from lossylink.protocol.crc32 import crc32
 from lossylink.protocol.errors import PacketError
 
@@ -50,7 +51,8 @@ def encode(packet: Packet) -> bytes:
         raise PacketError("seq must fit in an unsigned 32-bit integer")
     if not isinstance(packet.payload, bytes):
         raise PacketError("payload must be bytes")
-    if len(packet.payload) > MAX_PAYLOAD:
+    limit = REPAIR_SIZE if packet_type == PacketType.REPAIR else MAX_PAYLOAD
+    if len(packet.payload) > limit:
         raise PacketError(f"payload exceeds maximum of {MAX_PAYLOAD} bytes")
 
     header = _HEADER.pack(
@@ -75,7 +77,8 @@ def decode(data: bytes) -> Packet:
         raise PacketError("wrong packet magic")
     if version != PROTOCOL_VERSION:
         raise PacketError(f"unsupported protocol version: {version}")
-    if payload_len > MAX_PAYLOAD:
+    limit = REPAIR_SIZE if packet_type_value == PacketType.REPAIR else MAX_PAYLOAD
+    if payload_len > limit:
         raise PacketError(f"payload exceeds maximum of {MAX_PAYLOAD} bytes")
     expected_length = HEADER_SIZE + payload_len + TRAILER_SIZE
     if len(data) != expected_length:

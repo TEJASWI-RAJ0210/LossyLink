@@ -27,6 +27,7 @@ class SimulationConfig:
     window: int | None = None
     trace: bool = False
     cc: str = "fixed"
+    fec_k: int = 0
 
 
 class _LoopClock(Clock):
@@ -63,6 +64,7 @@ async def _simulate(config: SimulationConfig, loop: VirtualTimeLoop) -> Transfer
                     arq=config.arq,
                     window=config.window,
                     cc=config.cc,
+                    fec_k=config.fec_k,
                     stats=TransferStats(trace_enabled=config.trace),
                     clock=clock,
                     rng=random.Random(config.seed),

@@ -163,7 +163,7 @@ def run_one(spec: RunSpec, commit: str) -> dict[str, object]:
     if (
         spec.cc not in {"fixed", "reno"}
         or (spec.cc == "reno" and spec.arq != "sr")
-        or spec.fec_k != 0
+        or (spec.fec_k > 0 and (spec.arq != "sr" or spec.fec_k > spec.window))
         or spec.loss_model != "random"
         or spec.chunk_size != MAX_PAYLOAD
     ):
@@ -187,6 +187,7 @@ def run_one(spec: RunSpec, commit: str) -> dict[str, object]:
                 arq=spec.arq,
                 window=spec.window,
                 cc=spec.cc,
+                fec_k=spec.fec_k,
             )
         )
         row.update(
@@ -197,7 +198,7 @@ def run_one(spec: RunSpec, commit: str) -> dict[str, object]:
             unique_chunks=stats.unique_chunks,
             data_packets_sent=stats.data_packets_sent,
             retransmissions=stats.retransmissions,
-            repair_packets=0,
+            repair_packets=stats.repair_packets,
             fec_recovered=stats.recovered_by_fec,
             wire_bytes_fwd=stats.wire_bytes_fwd,
             wire_bytes_rev=stats.wire_bytes_rev,

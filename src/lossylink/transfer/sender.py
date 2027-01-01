@@ -76,8 +76,8 @@ async def send_file(
         window = 1 if arq == "saw" else MAX_WINDOW
     if not 1 <= window <= 64:
         raise ValueError("window must be between 1 and 64")
-    if fec_k < 0:
-        raise ValueError("fec_k cannot be negative")
+    if not 0 <= fec_k <= window or (fec_k and arq != "sr"):
+        raise ValueError("FEC requires Selective Repeat and 1 <= fec_k <= window")
     if cc not in {"fixed", "reno"} or (cc == "reno" and arq != "sr"):
         raise ValueError("Reno-like (UDP) requires Selective Repeat")
     if strategy is not None:
@@ -88,7 +88,10 @@ async def send_file(
         sender_strategy = GoBackNSender(FixedWindow(window), offload_io=offload_io)
     else:
         controller = RenoWindow(transfer_clock, window) if cc == "reno" else FixedWindow(window)
-        sender_strategy = SelectiveRepeatSender(controller, offload_io=offload_io)
+        sender_strategy = SelectiveRepeatSender(
+            controller, offload_io=offload_io, fec_k=fec_k,
+            total_chunks=(file_size + MAX_PAYLOAD - 1) // MAX_PAYLOAD,
+        )
     session_id = (rng or random.SystemRandom()).getrandbits(32)
     transfer_stats.start(transfer_clock)
     sampler = (

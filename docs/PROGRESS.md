@@ -79,4 +79,12 @@
 - Added the Windows clumsy procedure, including matched settings, five repeats and separate real-hardware records.
 - The TCP CLI passed a 1 MiB loopback transfer with SHA-256 verification. Ruff and uncached mypy passed.
 - Clumsy measurements **NOT RUN (needs Windows + clumsy)**.
+
+## Task 3.4 — XOR parity
+
+- Added SR parity blocks, repair packets and single-erasure recovery. Repair payloads carry a three-byte header plus 1024 parity bytes.
+- FEC-protected chunks use repair-send deadlines. RTT sampling is conservatively disabled for FEC-protected chunks because the existing ACK format cannot identify recovered chunks.
+- Verified recovery, short final chunks, independent-loss probabilities and the 0%, 5%, 20% integration matrix.
+- The 2 MiB virtual comparison at 5% loss and 200 ms RTT verified all runs. Without FEC: 11.6028 s and 488 retransmissions. With K=5: 8.1816 s and 49 retransmissions. With K=10: 9.4520 s and 80 retransmissions. Reproduce with `python -m experiments.fec_compare`.
+- Full `pytest -q` passed 224 tests in 398.04 seconds. Ruff and uncached mypy passed.
 - Full `pytest -q` passed 192 tests in 405.14 seconds.

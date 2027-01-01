@@ -1,0 +1,4 @@
+mode,fec_k,seed,loss_pct,rtt_ms,file_bytes,elapsed_s,retransmissions,repair_packets,recovered_by_fec,verified
+virtual,0,1,5,200,2097152,11.602843372011293,488,0,0,True
+virtual,5,1,5,200,2097152,8.181561199999972,49,410,87,True
+virtual,10,1,5,200,2097152,9.451961599999978,80,205,77,True

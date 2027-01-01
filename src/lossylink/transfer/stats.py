@@ -33,6 +33,7 @@ class TransferStats:
     goodput_bytes_per_s: float = 0.0
     unique_chunks: int = 0
     data_packets_sent: int = 0
+    repair_packets: int = 0
     wire_bytes_fwd: int = 0
     wire_bytes_rev: int = 0
     rto_samples: list[float] = field(default_factory=list)

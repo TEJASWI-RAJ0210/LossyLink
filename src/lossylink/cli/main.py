@@ -30,7 +30,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 parser.error("--cc reno requires --arq sr")
             peer = _parse_address(args.to, parser)
             return asyncio.run(_run_send(args.file, peer, args.drop, args.seed, args.arq,
-                                         args.window, args.trace, args.profile, args.cc))
+                                         args.window, args.trace, args.profile, args.cc, args.fec_k))
         return asyncio.run(_run_receive(args.port, args.out, args.drop, args.seed))
     except KeyboardInterrupt:
         message = "Proxy stopped." if args.command == "emu" else "Transfer interrupted."
@@ -55,6 +55,7 @@ def _make_parser() -> argparse.ArgumentParser:
     send.add_argument("--seed", type=int)
     send.add_argument("--arq", choices=("saw", "gbn", "sr"), default="saw")
     send.add_argument("--window", type=_window_size, default=None)
+    send.add_argument("--fec-k", type=int, default=0, help="XOR block size for SR (0 disables)")
     send.add_argument("--cc", choices=("fixed", "reno"), default="fixed",
                       help="window controller; reno is Reno-like (UDP), for SR only")
     send.add_argument("--trace", type=Path, help="write a 50 ms transfer trace to CSV")
@@ -78,6 +79,7 @@ async def _run_send(
     trace: Path | None = None,
     profile: str | None = None,
     cc: str = "fixed",
+    fec_k: int = 0,
 ) -> int:
     endpoint: UdpEndpoint | None = None
     proxy: UdpProxy | None = None
@@ -88,7 +90,8 @@ async def _run_send(
             proxy = await UdpProxy.bind(("0.0.0.0", 0), peer, fwd, rev, seed or 0)
             peer = ("127.0.0.1", proxy.local_addr[1])
         endpoint = await UdpEndpoint.bind(("0.0.0.0", 0), drop_rate=drop_rate, seed=seed)
-        stats = await send_file(file_path, endpoint, peer, stats=stats, arq=arq, window=window, cc=cc)
+        stats = await send_file(file_path, endpoint, peer, stats=stats, arq=arq,
+                                window=window, cc=cc, fec_k=fec_k)
     except (OSError, TransferError) as error:
         _print_summary(file_path.name, _file_size(file_path), stats, False)
         print(f"Transfer failed: {error}", file=sys.stderr)

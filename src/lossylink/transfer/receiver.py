@@ -79,7 +79,10 @@ async def receive_file(
     elif metadata["arq"] == "gbn":
         receiver_strategy = GoBackNReceiver(chunk_size, offload_io=offload_io)
     elif metadata["arq"] == "sr":
-        receiver_strategy = SelectiveRepeatReceiver(chunk_size, offload_io=offload_io)
+        receiver_strategy = SelectiveRepeatReceiver(
+            chunk_size, offload_io=offload_io, fec_k=metadata["fec_k"],
+            total_chunks=total_chunks, file_size=size,
+        )
     else:
         receiver_strategy = StopAndWaitReceiver(chunk_size, offload_io=offload_io)
     session_id = hello_packet.session_id
@@ -89,7 +92,9 @@ async def receive_file(
         0,
         json.dumps(
             {
-                "accept": metadata["arq"] in {"saw", "gbn", "sr"} and metadata["fec_k"] == 0,
+                "accept": metadata["fec_k"] == 0 or (
+                    metadata["arq"] == "sr" and metadata["fec_k"] <= metadata["window"]
+                ),
                 "have_chunks": [],
                 "arq": metadata["arq"],
                 "window": metadata["window"],
@@ -100,12 +105,14 @@ async def receive_file(
     )
     transfer_stats.start(transfer_clock)
 
-    if metadata["arq"] not in {"saw", "gbn", "sr"} or metadata["fec_k"] != 0:
+    if metadata["fec_k"] and (
+        metadata["arq"] != "sr" or metadata["fec_k"] > metadata["window"]
+    ):
         try:
             await _send(endpoint, hello_ack, peer, transfer_stats)
         finally:
             transfer_stats.finish(transfer_clock)
-        raise TransferError("This receiver supports saw, gbn and sr without FEC")
+        raise TransferError("FEC requires Selective Repeat and fec_k <= window")
 
     verified = False
     final_ack = Packet(
@@ -158,6 +165,10 @@ async def receive_file(
                         transfer_stats.retransmissions += 1
                     else:
                         transfer_stats.bytes_sent += len(packet.payload)
+                elif packet.type == PacketType.REPAIR and isinstance(
+                    receiver_strategy, SelectiveRepeatReceiver
+                ):
+                    await receiver_strategy.handle_repair(packet, writer, endpoint, peer)
                 elif packet.type == PacketType.FIN:
                     if offload_io:
                         await asyncio.to_thread(writer.flush)
@@ -178,6 +189,7 @@ async def receive_file(
                         and actual_sha256 == expected_sha256
                     )
                     transfer_stats.duplicates = getattr(receiver_strategy, "duplicates", 0)
+                    transfer_stats.recovered_by_fec = getattr(receiver_strategy, "recovered_by_fec", 0)
                     transfer_stats.out_of_order = getattr(receiver_strategy, "out_of_order", 0)
                     final_ack = Packet(
                         PacketType.FIN_ACK,
